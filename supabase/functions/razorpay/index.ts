@@ -140,6 +140,32 @@ async function shiprocketRequest(
   return result
 }
 
+function mapShiprocketStatus(status: unknown): string {
+  const normalized = String(status || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+
+  if (/delivered|proof of delivery/.test(normalized)) return 'delivered'
+  if (/rto|return to origin/.test(normalized)) return 'rto'
+  if (/cancelled|canceled/.test(normalized)) return 'cancelled'
+  if (/out for delivery|ofd/.test(normalized)) return 'out_for_delivery'
+  if (/picked up|collected by courier|handed to courier/.test(normalized)) return 'picked_up'
+  if (/in transit|shipped|dispatched|arrived|departed|reached/.test(normalized)) return 'in_transit'
+  if (/pickup|ready for dispatch|packed/.test(normalized)) return 'pickup_scheduled'
+  return 'booked'
+}
+
+function parseShiprocketDate(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null
+  const iso = Date.parse(value)
+  if (Number.isFinite(iso)) return new Date(iso).toISOString()
+  const parts = value.trim().match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/)
+  if (!parts) return null
+  const date = new Date(Number(parts[3]), Number(parts[2]) - 1, Number(parts[1]))
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
 async function bookShiprocketShipment(
   admin: ReturnType<typeof createClient>,
   shipmentId: string,
@@ -320,6 +346,55 @@ async function bookShiprocketShipment(
       })
       .eq('id', shipmentId)
     if (updateError) console.error('Could not save Shiprocket request failure to the shipment record.')
+    return true
+  }
+}
+
+async function retryShiprocketPickup(
+  admin: ReturnType<typeof createClient>,
+  shipmentId: string,
+  shiprocketShipmentId: number,
+): Promise<boolean> {
+  const { data: shipment } = await admin
+    .from('shipments')
+    .select('response_payload')
+    .eq('id', shipmentId)
+    .maybeSingle()
+  const existingPayload = shipment?.response_payload &&
+    typeof shipment.response_payload === 'object'
+    ? shipment.response_payload
+    : {}
+  try {
+    const token = await getShiprocketToken()
+    await shiprocketRequest(token, '/courier/generate/pickup', 'POST', {
+      shipment_id: [shiprocketShipmentId],
+    })
+    await admin
+      .from('shipments')
+      .update({
+        status: 'pickup_scheduled',
+        response_payload: {
+          ...existingPayload,
+          booking_status: 'booked',
+          shiprocket_shipment_id: shiprocketShipmentId,
+          pickup_status: 'scheduled',
+        },
+      })
+      .eq('id', shipmentId)
+    return false
+  } catch (error) {
+    await admin
+      .from('shipments')
+      .update({
+        response_payload: {
+          ...existingPayload,
+          booking_status: 'booked',
+          shiprocket_shipment_id: shiprocketShipmentId,
+          pickup_status: 'pending',
+          pickup_message: error instanceof Error ? error.message : 'Pickup could not be scheduled.',
+        },
+      })
+      .eq('id', shipmentId)
     return true
   }
 }
@@ -879,13 +954,47 @@ async function verifyPayment(request: Request, body: Record<string, unknown>) {
 
   const { data: existingShipment, error: shipmentLookupError } = await admin
     .from('shipments')
-    .select('id, status, response_payload')
+    .select('id, status, awb_number, response_payload')
     .eq('order_id', orderId)
     .maybeSingle()
   if (shipmentLookupError) throw shipmentLookupError
-  let shipmentPending = existingShipment
-    ? existingShipment.status !== 'booked' || existingShipment.response_payload?.pickup_status === 'pending'
-    : false
+  let shipmentPending = false
+  if (existingShipment) {
+    const providerShipmentId = Number(existingShipment.response_payload?.shiprocket_shipment_id)
+    if (
+      existingShipment.awb_number &&
+      Number.isFinite(providerShipmentId) &&
+      providerShipmentId > 0 &&
+      existingShipment.response_payload?.pickup_status === 'pending'
+    ) {
+      shipmentPending = await retryShiprocketPickup(
+        admin,
+        existingShipment.id,
+        providerShipmentId,
+      )
+    } else if (
+      !existingShipment.awb_number &&
+      existingShipment.status !== 'booked' &&
+      !Number.isFinite(providerShipmentId)
+    ) {
+      const { data: shipmentItems, error: shipmentItemsError } = await admin
+        .from('order_items')
+        .select('product_name, variant_name, sku, quantity, unit_price, variant_id')
+        .eq('order_id', orderId)
+      if (shipmentItemsError) throw shipmentItemsError
+      shipmentPending = await bookShiprocketShipment(
+        admin,
+        existingShipment.id,
+        order,
+        shipmentItems ?? [],
+        false,
+      )
+    } else {
+      shipmentPending =
+        existingShipment.status !== 'booked' ||
+        existingShipment.response_payload?.pickup_status === 'pending'
+    }
+  }
   if (!existingShipment) {
     const { data: shipmentItems, error: shipmentItemsError } = await admin
       .from('order_items')
@@ -958,7 +1067,7 @@ async function trackShipment(request: Request, body: Record<string, unknown>) {
 
   const { data: shipment, error: shipmentError } = await admin
     .from('shipments')
-    .select('provider, consignment_number, awb_number')
+    .select('id, provider, consignment_number, awb_number, status, response_payload')
     .eq('order_id', orderId)
     .maybeSingle()
   if (shipmentError) throw shipmentError
@@ -968,6 +1077,15 @@ async function trackShipment(request: Request, body: Record<string, unknown>) {
   const referenceNumber = shipment?.awb_number || shipment?.consignment_number
   if (!referenceNumber) {
     return jsonResponse({ error: 'Shiprocket tracking is not available until an AWB is assigned.' }, 409)
+  }
+
+  const providerShipmentId = Number(shipment.response_payload?.shiprocket_shipment_id)
+  if (
+    Number.isFinite(providerShipmentId) &&
+    providerShipmentId > 0 &&
+    shipment.response_payload?.pickup_status === 'pending'
+  ) {
+    await retryShiprocketPickup(admin, shipment.id, providerShipmentId)
   }
 
   const token = await getShiprocketToken()
@@ -1003,6 +1121,78 @@ async function trackShipment(request: Request, body: Record<string, unknown>) {
     trackDetails?.shipment_status ??
     trackingData?.shipment_status ??
     'Shipment booked'
+
+  const mappedStatus = mapShiprocketStatus(status)
+  const estimatedDelivery = parseShiprocketDate(
+    trackDetails?.edd ?? trackDetails?.expected_delivery_date ?? trackingData?.edd,
+  )
+  const pickedUpEvent = events.find((event) =>
+    /picked.?up|collected by courier|handed to courier/i.test(`${event.type} ${event.customer_update ?? ''}`)
+  )
+  const deliveredEvent = events.find((event) =>
+    /delivered|proof of delivery/i.test(`${event.type} ${event.customer_update ?? ''}`)
+  )
+
+  const { error: shipmentUpdateError } = await admin
+    .from('shipments')
+    .update({
+      status: mappedStatus,
+      ...(estimatedDelivery ? { estimated_delivery_date: estimatedDelivery.slice(0, 10) } : {}),
+      ...(pickedUpEvent?.event_time
+        ? { picked_up_at: new Date(pickedUpEvent.event_time * 1000).toISOString() }
+        : {}),
+      ...(deliveredEvent?.event_time
+        ? { delivered_at: new Date(deliveredEvent.event_time * 1000).toISOString() }
+        : {}),
+      response_payload: {
+        ...(shipment.response_payload && typeof shipment.response_payload === 'object'
+          ? shipment.response_payload
+          : {}),
+        booking_status: 'booked',
+        tracking_status: String(status),
+        last_tracking_sync_at: new Date().toISOString(),
+      },
+    })
+    .eq('id', shipment.id)
+  if (shipmentUpdateError) {
+    console.error('Could not persist Shiprocket tracking status:', shipmentUpdateError)
+  }
+
+  const { data: existingEvents, error: existingEventsError } = await admin
+    .from('shipment_events')
+    .select('event_code, status, event_time, location, description')
+    .eq('shipment_id', shipment.id)
+  if (existingEventsError) {
+    console.error('Could not read shipment events:', existingEventsError)
+  } else {
+    const eventRows = events
+      .filter((event) => event.event_time)
+      .map((event, index) => ({
+        shipment_id: shipment.id,
+        event_code: String(event.type || `SHIPROCKET_${index}`),
+        status: String(event.type || 'update'),
+        description: event.customer_update,
+        location: event.hub_name,
+        event_time: new Date(event.event_time! * 1000).toISOString(),
+        raw_event: event,
+      }))
+    const missingEvents = eventRows.filter((event) =>
+      !existingEvents?.some((existing) =>
+        existing.event_code === event.event_code &&
+        existing.status === event.status &&
+        existing.event_time === event.event_time &&
+        existing.location === event.location &&
+        existing.description === event.description
+      )
+    )
+    if (missingEvents.length) {
+      const { error: eventsInsertError } = await admin
+        .from('shipment_events')
+        .insert(missingEvents)
+      if (eventsInsertError) console.error('Could not persist Shiprocket shipment events:', eventsInsertError)
+    }
+  }
+
   return jsonResponse({ reference_number: referenceNumber, status: String(status), events })
 }
 
