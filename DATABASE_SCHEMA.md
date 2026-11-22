@@ -249,7 +249,7 @@ Types below are PostgreSQL types. `timestamptz` means timestamp with time zone. 
 
 - `id: uuid`
 - `order_id: uuid`
-- `provider: text`
+- `provider: text` (the provider check constraint allows `shiprocket` in addition to its existing values)
 - `awb_number: text`
 - `consignment_number: text`
 - `courier_service: text`
