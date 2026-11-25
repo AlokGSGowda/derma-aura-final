@@ -26,6 +26,21 @@ export interface ShippingAddress {
 
 export type CheckoutMethod = 'razorpay' | 'cod'
 
+export async function getShiprocketShippingRate(
+  cartId: string,
+  pincode: string,
+  paymentMethod: CheckoutMethod,
+): Promise<number> {
+  const { data, error } = await supabase.functions.invoke('razorpay', {
+    body: { action: 'get-shipping-rate', cartId, pincode, paymentMethod },
+  })
+  if (error) await throwFunctionError(error)
+  if (!Number.isFinite(data?.shippingFee) || data.shippingFee < 0) {
+    throw new Error('The delivery service returned an invalid shipping rate.')
+  }
+  return Number(data.shippingFee)
+}
+
 export interface RazorpayPaymentResponse {
   razorpay_payment_id: string
   razorpay_order_id: string

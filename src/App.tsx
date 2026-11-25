@@ -64,16 +64,29 @@ const reviews = [
     color: "#a19080",
   },
 ]
+
+function isMatchingOfferProduct(productName: string, targetName: string) {
+  const product = productName.toLowerCase()
+  const target = targetName.toLowerCase()
+  if (target.includes("aura shield")) return product.includes("aura shield")
+  if (target.includes("cera aura")) return product.includes("cera aura")
+  if (target.includes("mela aura")) return product.includes("mela aura")
+  if (target.includes("sunscreen")) return product.includes("sunscreen")
+  if (target.includes("moisturizer")) return product.includes("moisturiz")
+  if (target.includes("pigmentation")) return product.includes("pigmentation")
+  return product.includes(target)
+}
+
 const infoCopy: Record<string, string> = {
   "Our story":
-    "Less noise. More nourishment. Derma aura is a thoughtful approach to everyday skincare, inspired by Indian skin and the rituals that bring us back to ourselves. This is a concept storefront; products and claims are illustrative.",
+    "Derma Aura was born from a vision to make a meaningful difference in the way people care for their skin. Rooted in dermatological science and inspired by the belief that healthy skin nurtures confidence, we strive to bring together innovation, quality, and care in every product we create. We believe skincare is more than treating a concern—it is about restoring comfort, embracing individuality, and helping people feel their best in their own skin. Every step of our journey reflects a simple promise: to care with purpose, innovate with passion, and inspire confidence that shines from within.\n\nDerma Aura — The science behind your glow.",
   Shipping:
-    "In this storefront concept, standard delivery is 3–5 working days across India. Shipping is complimentary on every order.",
+    "Free delivery on orders above ₹349. For orders of ₹349 or less, delivery charges are calculated using Shiprocket for your delivery PIN code.",
   Returns:
     "Your peace of mind matters. For this concept, unopened products are eligible for return within 7 days of delivery. No purchases are processed in this demo.",
   FAQ: "Start simple: cleanse, treat, moisturise, and protect. Introduce one active at a time, patch test before use, and wear SPF every morning.",
   Contact:
-    "A little guidance goes a long way. Explore our skincare FAQ or use the chat button for help finding your next ritual. This is an interactive brand concept, not a live shop.",
+    "Call +91 81052 41814 or +91 94485 70617, or email Info@dermaaura.health.",
   "Checkout preview":
     "Checkout uses Razorpay. Test keys simulate payments; live keys charge real payments.",
 }
@@ -112,6 +125,7 @@ export default function App() {
     loading: cartLoading,
     summary,
     addToCart,
+    addToCartMany,
     setQuantity,
     removeItem,
     refresh: refreshCart,
@@ -386,6 +400,37 @@ export default function App() {
       )
     }
   }
+  async function handleAddOffer(productNames: string[]) {
+    if (cartLoading) {
+      setNotice("Your bag is still loading. Please try again.")
+      return
+    }
+
+    const offerProducts = productNames.map((productName) =>
+      catalogueProducts.find((product) =>
+        isMatchingOfferProduct(product.name, productName),
+      ),
+    )
+    if (offerProducts.some((product) => !product?.variantId)) {
+      setNotice("One or more products in this offer are currently unavailable.")
+      return
+    }
+
+    try {
+      await addToCartMany(
+        offerProducts.map((product) => ({ variantId: product!.variantId! })),
+      )
+      setNotice("Offer products added to your bag with the bundle discount.")
+      navigate("bag")
+    } catch (error) {
+      console.error("Could not add offer products to bag", error)
+      setNotice(
+        error instanceof Error
+          ? error.message
+          : "Could not add this offer to your bag. Please try again.",
+      )
+    }
+  }
   async function handleShopAuraShield() {
     if (auraShieldAddInProgress.current) return
     if (!auraShieldVariant) {
@@ -627,6 +672,7 @@ export default function App() {
               ) : route === "bag" ? (
                 <BagPage
                   count={count}
+                  cartId={cartId}
                   user={user}
                   onCheckout={checkout}
                   coupon={coupon}
@@ -650,7 +696,6 @@ export default function App() {
                   <section className="brand-hero" aria-labelledby="brand-hero-title">
                     <div className="brand-hero-inner">
                       <div className="brand-hero-copy">
-                        <span className="eyebrow">SKINCARE, WITH SOUL</span>
                         <h1 id="brand-hero-title">
                           Beauty that begins
                           <br />
@@ -680,12 +725,83 @@ export default function App() {
                           </button>
                         </div>
                       </div>
-                      <div className="brand-hero-portrait" aria-hidden="true">
-                        <img
-                          src="/images/Radiant%20Beauty%20Skincare%20Portrait.png"
-                          alt=""
-                        />
-                      </div>
+                    </div>
+                  </section>
+                  <section className="offers-section section-shell" aria-labelledby="offers-title">
+                    <div className="offers-heading">
+                      <span className="eyebrow">A LITTLE MORE CARE, FOR LESS</span>
+                      <h2 id="offers-title">Skincare <em>offers.</em></h2>
+                      <p>Bundle your daily essentials and enjoy free delivery.</p>
+                    </div>
+                    <div className="offers-grid">
+                      {[
+                        {
+                          title: "Everyday Sun & Hydration",
+                          productNames: ["Aura Shield Sunscreen", "Cera Aura Moisturizer"],
+                          products: ["Aura Shield Sunscreen", "Cera Aura Moisturizer"],
+                          price: 920,
+                          offerPrice: 849,
+                        },
+                        {
+                          title: "The Complete Glow Routine",
+                          productNames: [
+                            "Aura Shield Sunscreen",
+                            "Cera Aura Moisturizer",
+                            "Mela Aura Anti-Pigmentation Cream",
+                          ],
+                          products: [
+                            "Aura Shield Sunscreen",
+                            "Cera Aura Moisturizer",
+                            "Mela Aura Anti-Pigmentation Cream",
+                          ],
+                          price: 1300,
+                          offerPrice: 1199,
+                        },
+                      ].map((offer) => {
+                        const offerProducts = offer.productNames.map((name) =>
+                          catalogueProducts.find((product) =>
+                            isMatchingOfferProduct(product.name, name),
+                          ),
+                        )
+                        const available = offerProducts.every((product) => product?.variantId)
+
+                        return (
+                          <article className="offer-card" key={offer.title}>
+                            <div className="offer-card-images" aria-label="Products in this offer">
+                              {offerProducts.map((product, index) => (
+                                <div className="offer-product-image" key={offer.products[index]}>
+                                  {product?.imageUrl ? (
+                                    <img src={product.imageUrl} alt={product.name} />
+                                  ) : (
+                                    <span>{product?.name ?? offer.products[index]}</span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                            <div className="offer-card-content">
+                              <span className="eyebrow">BUNDLE OFFER</span>
+                              <h3>{offer.title}</h3>
+                              <ul>
+                                {offer.products.map((name) => <li key={name}>{name}</li>)}
+                              </ul>
+                              <div className="offer-prices">
+                                <del>₹{offer.price.toLocaleString("en-IN")}</del>
+                                <strong>₹{offer.offerPrice.toLocaleString("en-IN")}</strong>
+                                <span>Free delivery</span>
+                              </div>
+                              <button
+                                className="offer-shop-button"
+                                type="button"
+                                disabled={!available || cartLoading}
+                                onClick={() => handleAddOffer(offer.productNames)}
+                              >
+                                {available ? "Shop now" : "Currently unavailable"}
+                                {available && <Icon name="arrow" size={17} />}
+                              </button>
+                            </div>
+                          </article>
+                        )
+                      })}
                     </div>
                   </section>
                   <section className="shop-section catalogue-section" id="shop">
@@ -914,7 +1030,7 @@ export default function App() {
                     <div className="section-heading centered">
                       <span className="eyebrow">REAL SKIN. REAL STORIES.</span>
                       <h2>
-                        Loved by 50,000+ <em>skin journeys.</em>
+                        Loved across <em>skin journeys.</em>
                       </h2>
                       <p>Not just a glow. A feeling.</p>
                     </div>
@@ -1028,17 +1144,19 @@ export default function App() {
                       derma aura<span>®</span>
                     </a>
                     <p>
-                      Skincare, with soul.
+                      Thoughtful skincare.
                       <br />
                       Made for your skin. And your everyday.
                     </p>
                     <div className="socials">
-                      <button
+                      <a
                         aria-label="Instagram"
-                        onClick={() => setInfo("Our story")}
+                        href="https://www.instagram.com/dermaauraindia?avpt=MXU0c2dtaXcwa3VpbA=="
+                        target="_blank"
+                        rel="noreferrer"
                       >
                         <Icon name="instagram" size={19} />
-                      </button>
+                      </a>
                       <button
                         aria-label="Pinterest"
                         onClick={() => setInfo("Our story")}
@@ -1174,12 +1292,29 @@ export default function App() {
                       <>
                         <span className="eyebrow">THE DERMA AURA WAY</span>
                         <h2>{info}</h2>
-                        <p className="info-text">
-                          {infoCopy[info] ||
-                            (info === "Privacy & terms"
-                              ? "This is a demonstration storefront. No payment or personal account data is collected. Newsletter entries are sent to Supabase and stored in the newsletter_subscribers table."
-                              : "Let’s keep it simple: cleanse gently, treat thoughtfully, moisturise daily, and always wear SPF. New to actives? Start with our Vitamin C serum two or three mornings a week and patch test first.")}{" "}
-                        </p>
+                        {info === "Contact" ? (
+                          <div className="info-text contact-details">
+                            <p>Call us</p>
+                            <a href="tel:+918105241814">+91 81052 41814</a>
+                            <a href="tel:+919448570617">+91 94485 70617</a>
+                            <p>Email</p>
+                            <a href="mailto:Info@dermaaura.health">Info@dermaaura.health</a>
+                            <a
+                              href="https://www.instagram.com/dermaauraindia?avpt=MXU0c2dtaXcwa3VpbA=="
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Instagram <Icon name="arrow" size={14} />
+                            </a>
+                          </div>
+                        ) : (
+                          <p className="info-text">
+                            {infoCopy[info] ||
+                              (info === "Privacy & terms"
+                                ? "This is a demonstration storefront. No payment or personal account data is collected. Newsletter entries are sent to Supabase and stored in the newsletter_subscribers table."
+                                : "Let’s keep it simple: cleanse gently, treat thoughtfully, moisturise daily, and always wear SPF. New to actives? Start with our Vitamin C serum two or three mornings a week and patch test first.")}
+                          </p>
+                        )}
                         <Button
                           onClick={() => {
                             setInfo(null)

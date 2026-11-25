@@ -945,3 +945,59 @@ header.nav, header.nav.scrolled { background: #fff; border-bottom-color: #2E2620
     transform: none;
   }
 }
+
+.brand-hero-inner {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1120px;
+  min-height: 0;
+}
+.brand-hero-copy { max-width: 920px; }
+.offers-section { padding-top: 54px; padding-bottom: 48px; }
+.offers-heading { margin: 0 auto 28px; text-align: center; }
+.offers-heading .eyebrow { color: #806344; font-size: 8px; }
+.offers-heading h2 { margin-top: 7px; font-size: clamp(35px, 4vw, 48px); line-height: 1.1; }
+.offers-heading h2 em { color: #8d531f; font-weight: 400; }
+.offers-heading p { margin-top: 8px; color: #756552; font-size: 11px; }
+.offers-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.offer-card { display: grid; grid-template-columns: minmax(130px, .8fr) minmax(0, 1.2fr); overflow: hidden; border: 1px solid #dfd2bd; border-radius: 16px; background: #fff9f0; box-shadow: 0 8px 24px #78654c0d; }
+.offer-card-images { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 230px; padding: 18px 10px; background: #ede7d9; }
+.offer-product-image { display: grid; place-items: center; width: 48%; height: 190px; overflow: hidden; }
+.offer-product-image img { width: 100%; height: 100%; object-fit: contain; }
+.offer-product-image span { color: #756552; font-size: 8px; line-height: 1.5; text-align: center; }
+.offer-card-content { display: flex; flex-direction: column; align-items: flex-start; padding: 23px 22px; }
+.offer-card-content > .eyebrow { color: #806344; font-size: 7px; }
+.offer-card-content h3 { margin-top: 6px; font-family: 'Cormorant Garamond', serif; font-size: 25px; line-height: 1.12; }
+.offer-card-content ul { display: grid; gap: 5px; margin: 13px 0 15px; padding-left: 15px; color: #756552; font-size: 9px; line-height: 1.5; }
+.offer-prices { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-top: auto; }
+.offer-prices del { color: #817467; font-size: 10px; }
+.offer-prices strong { color: #8b472c; font-size: 21px; font-weight: 600; }
+.offer-prices span { color: #43533c; font-size: 9px; }
+.offer-shop-button { display: flex; align-items: center; justify-content: space-between; gap: 18px; width: 100%; min-height: 43px; margin-top: 13px; padding: 10px 15px; border-radius: 7px; background: #4a2d1d; color: #fff9f0; font-size: 10px; }
+.offer-shop-button:hover:not(:disabled) { background: #74451f; }
+.offer-shop-button:disabled { cursor: not-allowed; opacity: .58; }
+.socials a { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid #a6978140; border-radius: 50%; color: #d4c8b6; }
+.socials a:hover { background: #ffffff12; }
+.info-text { white-space: pre-line; }
+.contact-details { display: grid; justify-items: start; gap: 8px; }
+.contact-details p { margin: 7px 0 0; color: #30231c; font-weight: 600; }
+.contact-details a { display: inline-flex; align-items: center; gap: 5px; color: #756552; text-decoration: underline; text-underline-offset: 3px; }
+.contact-details a:hover { color: #8b472c; }
+.shipping-quote-error { margin-top: 12px; color: var(--terra); font-size: 9px; line-height: 1.6; }
+.shipping-quote-error button { margin-left: 8px; color: var(--brown); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 1000px) {
+  .offers-grid { grid-template-columns: 1fr; max-width: 680px; margin: 0 auto; }
+}
+@media (max-width: 760px) {
+  .brand-hero-inner { padding: 0; }
+  .brand-hero-copy { max-width: none; }
+  .offers-section { padding-top: 37px; padding-bottom: 32px; }
+  .offers-heading { margin-bottom: 20px; }
+  .offers-heading h2 { font-size: 36px; }
+  .offers-grid { gap: 14px; }
+  .offer-card { grid-template-columns: 1fr; }
+  .offer-card-images { min-height: 175px; padding: 12px 20px; }
+  .offer-product-image { height: 150px; }
+  .offer-card-content { padding: 18px; }
+  .offer-card-content h3 { font-size: 23px; }
+  .socials a { width: 44px; height: 44px; }
+}

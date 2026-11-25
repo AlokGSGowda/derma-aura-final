@@ -49,6 +49,7 @@ const CartContext = createContext<{
   items: CartItem[]
   summary: CartSummary | null
   addToCart: (variantId: string, quantity?: number) => Promise<void>
+  addToCartMany: (lines: Array<{ variantId: string; quantity?: number }>) => Promise<void>
   setQuantity: (itemId: string, quantity: number) => Promise<void>
   removeItem: (itemId: string) => Promise<void>
   clear: () => Promise<void>
@@ -167,6 +168,39 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setSummary(await getGuestCartSummary(updatedItems))
   }
 
+  const handleAddToCartMany = async (
+    lines: Array<{ variantId: string; quantity?: number }>,
+  ) => {
+    if (loading) throw new Error('Your bag is still loading. Please try again.')
+    if (user) {
+      if (!cartId) throw new Error('Your signed-in bag is still loading. Please try again.')
+      let changed = false
+      try {
+        for (const line of lines) {
+          await addToCart({ cartId, variantId: line.variantId, quantity: line.quantity ?? 1 })
+          changed = true
+        }
+      } finally {
+        if (changed) await refreshCartData(cartId)
+      }
+      return
+    }
+
+    const updatedItems = [...guestItems]
+    for (const line of lines) {
+      const quantity = line.quantity ?? 1
+      const existing = updatedItems.find((item) => item.variantId === line.variantId)
+      if (existing) {
+        existing.quantity += quantity
+      } else {
+        updatedItems.push({ variantId: line.variantId, quantity })
+      }
+    }
+    saveGuestItems(updatedItems)
+    setGuestItems(updatedItems)
+    setSummary(await getGuestCartSummary(updatedItems))
+  }
+
   const handleSetQuantity = async (itemId: string, quantity: number) => {
     if (user && cartId) {
       await updateCartItemQuantity({ itemId, quantity })
@@ -208,7 +242,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
     localStorage.removeItem(GUEST_CART_KEY)
     setGuestItems([])
-    setSummary({ itemCount: 0, subtotal: 0, items: [] })
+    setSummary({ itemCount: 0, baseSubtotal: 0, subtotal: 0, bundleDiscount: 0, items: [] })
   }
 
   return (
@@ -219,6 +253,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         items,
         summary,
         addToCart: handleAddToCart,
+        addToCartMany: handleAddToCartMany,
         setQuantity: handleSetQuantity,
         removeItem: handleRemoveItem,
         clear: handleClear,

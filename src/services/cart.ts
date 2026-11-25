@@ -128,7 +128,9 @@ export async function clearCart(cartId: string): Promise<void> {
 /* ------------------------------------------------------------------ */
 export interface CartSummary {
   itemCount: number
+  baseSubtotal: number
   subtotal: number
+  bundleDiscount: number
   items: Array<{
     id: string
     variantId: string
@@ -142,6 +144,76 @@ export interface CartSummary {
     lineTotal: number
     imageUrl: string | null
   }>
+}
+
+function bundleProductType(name: string) {
+  const normalized = name.toLowerCase()
+  if (normalized.includes('aura shield') || normalized.includes('sunscreen')) return 'sunscreen'
+  if (normalized.includes('cera aura') || normalized.includes('moisturizer') || normalized.includes('moisturiser')) return 'moisturizer'
+  if (normalized.includes('mela aura') || normalized.includes('pigmentation')) return 'pigmentation'
+  return null
+}
+
+function applyBundlePricing(items: CartSummary['items']) {
+  const remaining = items.map((item) => item.quantity)
+  const lineTotals = items.map((item) => item.lineTotal)
+
+  for (const offer of [
+    { products: ['sunscreen', 'moisturizer', 'pigmentation'], price: 1199 },
+    { products: ['sunscreen', 'moisturizer'], price: 849 },
+  ]) {
+    while (true) {
+      const selected = offer.products.map((productType) =>
+        items.findIndex((item, index) =>
+          remaining[index] > 0 && bundleProductType(item.productName) === productType,
+        ),
+      )
+      if (selected.some((index) => index < 0)) break
+
+      const basePrice = selected.reduce(
+        (sum, index) => sum + items[index].unitPrice,
+        0,
+      )
+      const discount = Math.max(0, basePrice - offer.price)
+      if (discount > 0) {
+        let remainingDiscountCents = Math.round(discount * 100)
+        let remainingWeight = basePrice
+        selected.forEach((index, selectedIndex) => {
+          const isLast = selectedIndex === selected.length - 1
+          const weight = items[index].unitPrice
+          const allocatedCents = isLast
+            ? remainingDiscountCents
+            : Math.min(
+                remainingDiscountCents,
+                Math.round(remainingDiscountCents * weight / remainingWeight),
+              )
+          lineTotals[index] -= allocatedCents / 100
+          remainingDiscountCents -= allocatedCents
+          remainingWeight -= weight
+        })
+      }
+      selected.forEach((index) => {
+        remaining[index] -= 1
+      })
+    }
+  }
+
+  const pricedItems = items.map((item, index) => ({
+    ...item,
+    lineTotal: Math.round(lineTotals[index] * 100) / 100,
+    unitPrice: Math.round((lineTotals[index] / item.quantity) * 100) / 100,
+  }))
+  const subtotal = Math.round(
+    pricedItems.reduce((sum, item) => sum + item.lineTotal, 0) * 100,
+  ) / 100
+  const baseSubtotal = items.reduce((sum, item) => sum + item.lineTotal, 0)
+
+  return {
+    items: pricedItems,
+    baseSubtotal: Math.round(baseSubtotal * 100) / 100,
+    subtotal,
+    bundleDiscount: Math.round((baseSubtotal - subtotal) * 100) / 100,
+  }
 }
 
 export async function getCartSummary(cartId: string): Promise<CartSummary> {
@@ -205,13 +277,20 @@ export async function getCartSummary(cartId: string): Promise<CartSummary> {
     }
   })
 
-  return { itemCount, subtotal, items: mapped }
+  const pricing = applyBundlePricing(mapped)
+  return {
+    itemCount,
+    baseSubtotal: pricing.baseSubtotal,
+    subtotal: pricing.subtotal,
+    bundleDiscount: pricing.bundleDiscount,
+    items: pricing.items,
+  }
 }
 
 export async function getGuestCartSummary(
   guestItems: GuestCartLine[],
 ): Promise<CartSummary> {
-  if (!guestItems.length) return { itemCount: 0, subtotal: 0, items: [] }
+  if (!guestItems.length) return { itemCount: 0, baseSubtotal: 0, subtotal: 0, bundleDiscount: 0, items: [] }
 
   const quantities = new Map(
     guestItems.map((item) => [item.variantId, item.quantity]),
@@ -274,9 +353,12 @@ export async function getGuestCartSummary(
     }]
   })
 
+  const pricing = applyBundlePricing(items)
   return {
     itemCount: items.reduce((count, item) => count + item.quantity, 0),
-    subtotal: items.reduce((total, item) => total + item.lineTotal, 0),
-    items,
+    baseSubtotal: pricing.baseSubtotal,
+    subtotal: pricing.subtotal,
+    bundleDiscount: pricing.bundleDiscount,
+    items: pricing.items,
   }
 }
