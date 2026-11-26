@@ -1,4 +1,4 @@
-type IconName = "search" | "user" | "bag" | "arrow" | "close" | "menu" | "plus" | "minus" | "leaf" | "drop" | "sun" | "shield" | "check" | "chat" | "instagram"
+type IconName = "search" | "user" | "bag" | "arrow" | "close" | "menu" | "plus" | "minus" | "leaf" | "drop" | "sun" | "shield" | "check" | "chat" | "instagram" | "phone"
 type IconProps = {
   name: IconName
   size?: number
@@ -68,6 +68,9 @@ export function Icon({ name, size = 22 }: IconProps) {
         <circle cx="12" cy="12" r="4" />
         <path d="M17 7h.01" />
       </>
+    ),
+    phone: (
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.35 1.9.69 2.8a2 2 0 0 1-.45 2.11L8.08 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.34 1.84.57 2.8.69a2 2 0 0 1 1.74 2.04Z" />
     ),
   }
   return (

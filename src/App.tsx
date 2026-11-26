@@ -65,12 +65,66 @@ const reviews = [
   },
 ]
 
+const HERO_SHOWCASE_PRODUCTS = [
+  {
+    key: "melaura",
+    name: "Melaura Anti Pigmentation Cream",
+    alt: "Derma Aura Melaura Anti Pigmentation Cream tube",
+    image: "/images/hero-products/melaura-anti-pigmentation.webp",
+    fallbackSlug: "melaura-anti-pigmentation-cream",
+  },
+  {
+    key: "aura-shield",
+    name: "Aura Shield SPF 50 PA+++ Sunscreen",
+    alt: "Derma Aura Aura Shield SPF 50 PA+++ Sunscreen tube",
+    image: "/images/hero-products/aura-shield-sunscreen.webp",
+    fallbackSlug: "aura-shield-sunscreen",
+  },
+  {
+    key: "cera-aura",
+    name: "Cera Aura Ceramide Moisturizer",
+    alt: "Derma Aura Cera Aura Ceramide Moisturizer tube",
+    image: "/images/hero-products/cera-aura-moisturizer.webp",
+    fallbackSlug: "cera-aura-moisturizer",
+  },
+] as const
+
+type HeroShowcaseKey = (typeof HERO_SHOWCASE_PRODUCTS)[number]["key"]
+
+const CONTACT_NUMBERS = [
+  { label: "+91 8105241814", href: "tel:+918105241814" },
+  { label: "+91 9448570617", href: "tel:+919448570617" },
+] as const
+
+function isHeroShowcaseProduct(product: UIProduct, key: HeroShowcaseKey) {
+  const name = product.name.toLowerCase().replace(/[^a-z0-9]+/g, " ")
+  if (key === "melaura") {
+    return (
+      (name.includes("melaura") || name.includes("mela aura")) &&
+      name.includes("pigmentation")
+    )
+  }
+  if (key === "aura-shield") {
+    return name.includes("aura shield") && name.includes("sunscreen")
+  }
+  return (
+    name.includes("cera aura") &&
+    (name.includes("moisturizer") || name.includes("ceramide"))
+  )
+}
+
 function isMatchingOfferProduct(productName: string, targetName: string) {
-  const product = productName.toLowerCase()
-  const target = targetName.toLowerCase()
-  if (target.includes("aura shield")) return product.includes("aura shield")
-  if (target.includes("cera aura")) return product.includes("cera aura")
-  if (target.includes("mela aura")) return product.includes("mela aura")
+  const normalize = (name: string) =>
+    name.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/melaaura/g, "melaura")
+  const product = normalize(productName)
+  const target = normalize(targetName)
+
+  if (!target) return false
+  if (target.includes("aurashield")) return product.includes("aurashield")
+  if (target.includes("ceraaura")) return product.includes("ceraaura")
+  if (target.includes("melaura")) {
+    return product.includes("melaura") && product.includes("pigmentation")
+  }
   if (target.includes("sunscreen")) return product.includes("sunscreen")
   if (target.includes("moisturizer")) return product.includes("moisturiz")
   if (target.includes("pigmentation")) return product.includes("pigmentation")
@@ -85,8 +139,6 @@ const infoCopy: Record<string, string> = {
   Returns:
     "Your peace of mind matters. For this concept, unopened products are eligible for return within 7 days of delivery. No purchases are processed in this demo.",
   FAQ: "Start simple: cleanse, treat, moisturise, and protect. Introduce one active at a time, patch test before use, and wear SPF every morning.",
-  Contact:
-    "Call +91 81052 41814 or +91 94485 70617, or email Info@dermaaura.health.",
   "Checkout preview":
     "Checkout uses Razorpay. Test keys simulate payments; live keys charge real payments.",
 }
@@ -131,6 +183,14 @@ export default function App() {
     refresh: refreshCart,
   } = useCart()
   const count = summary?.itemCount ?? 0
+  const heroShowcaseProducts = HERO_SHOWCASE_PRODUCTS.map((item) => {
+    const product =
+      catalogueProducts.find((candidate) =>
+        isHeroShowcaseProduct(candidate, item.key),
+      ) ??
+      products.find((candidate) => isHeroShowcaseProduct(candidate, item.key))
+    return { ...item, slug: product?.slug ?? item.fallbackSlug }
+  })
 
   useEffect(() => {
     const syncRoute = () => {
@@ -417,8 +477,27 @@ export default function App() {
     }
 
     try {
+      const matchedProducts = offerProducts.filter(
+        (product): product is UIProduct =>
+          product !== undefined && product.variantId !== null,
+      )
+      const activeVariants = await Promise.all(
+        matchedProducts.map(async (product) => {
+          const variants = await getProductVariants(product.id)
+          return variants.find((variant) => variant.id === product.variantId)
+        }),
+      )
+      const inStockVariants = activeVariants.filter(
+        (variant): variant is ProductVariant =>
+          variant !== undefined && variant.stock_quantity > 0,
+      )
+      if (inStockVariants.length !== matchedProducts.length) {
+        setNotice("One or more products in this offer are currently unavailable.")
+        return
+      }
+
       await addToCartMany(
-        offerProducts.map((product) => ({ variantId: product!.variantId! })),
+        inStockVariants.map((variant) => ({ variantId: variant.id })),
       )
       setNotice("Offer products added to your bag with the bundle discount.")
       navigate("bag")
@@ -572,6 +651,7 @@ export default function App() {
             className="add-button"
             onClick={() => handleAdd(p)}
           >
+            <Icon name="bag" size={14} />
             Add to cart
           </button>
         </div>
@@ -725,6 +805,35 @@ export default function App() {
                           </button>
                         </div>
                       </div>
+                      <div
+                        className="brand-hero-portrait hero-product-stage"
+                        role="group"
+                        aria-label="Featured Derma Aura skincare products"
+                      >
+                        <div className="hero-product-glow" aria-hidden="true" />
+                        <div className="hero-pedestal" aria-hidden="true">
+                          <span className="hero-pedestal-top" />
+                        </div>
+                        {heroShowcaseProducts.map((product) => (
+                          <a
+                            key={product.key}
+                            className={`hero-showcase-product hero-showcase-product--${product.key}`}
+                            href={`#/product/${encodeURIComponent(product.slug)}`}
+                            aria-label={`View ${product.name} product details`}
+                          >
+                            <img
+                              src={product.image}
+                              alt={product.alt}
+                              loading="eager"
+                              decoding="async"
+                              fetchPriority={
+                                product.key === "aura-shield" ? "high" : "auto"
+                              }
+                              draggable={false}
+                            />
+                          </a>
+                        ))}
+                      </div>
                     </div>
                   </section>
                   <section className="offers-section section-shell" aria-labelledby="offers-title">
@@ -741,6 +850,9 @@ export default function App() {
                           products: ["Aura Shield Sunscreen", "Cera Aura Moisturizer"],
                           price: 920,
                           offerPrice: 849,
+                          image: "/images/offers/everyday-sun-hydration.webp",
+                          imageAlt:
+                            "Aura Shield Sunscreen and Cera Aura Moisturizer on a sandstone pedestal",
                         },
                         {
                           title: "The Complete Glow Routine",
@@ -756,6 +868,9 @@ export default function App() {
                           ],
                           price: 1300,
                           offerPrice: 1199,
+                          image: "/images/offers/complete-glow-routine.webp",
+                          imageAlt:
+                            "Melaura Cream, Aura Shield Sunscreen and Cera Aura Moisturizer on a sandstone pedestal",
                         },
                       ].map((offer) => {
                         const offerProducts = offer.productNames.map((name) =>
@@ -763,30 +878,61 @@ export default function App() {
                             isMatchingOfferProduct(product.name, name),
                           ),
                         )
-                        const available = offerProducts.every((product) => product?.variantId)
+                        const available = offerProducts.every(
+                          (product) =>
+                            product?.variantId && (product.stockQuantity ?? 0) > 0,
+                        )
 
                         return (
                           <article className="offer-card" key={offer.title}>
-                            <div className="offer-card-images" aria-label="Products in this offer">
-                              {offerProducts.map((product, index) => (
-                                <div className="offer-product-image" key={offer.products[index]}>
-                                  {product?.imageUrl ? (
-                                    <img src={product.imageUrl} alt={product.name} />
-                                  ) : (
-                                    <span>{product?.name ?? offer.products[index]}</span>
-                                  )}
-                                </div>
-                              ))}
+                            <div className="offer-card-visual">
+                              <img
+                                src={offer.image}
+                                alt={offer.imageAlt}
+                                width={720}
+                                height={780}
+                                loading="lazy"
+                                decoding="async"
+                              />
                             </div>
                             <div className="offer-card-content">
                               <span className="eyebrow">BUNDLE OFFER</span>
                               <h3>{offer.title}</h3>
-                              <ul>
-                                {offer.products.map((name) => <li key={name}>{name}</li>)}
+                              <ul className="offer-products">
+                                {offer.products.map((name) => (
+                                  <li key={name}>
+                                    <Icon name="check" size={15} />
+                                    <span>{name}</span>
+                                  </li>
+                                ))}
                               </ul>
-                              <div className="offer-prices">
-                                <del>₹{offer.price.toLocaleString("en-IN")}</del>
-                                <strong>₹{offer.offerPrice.toLocaleString("en-IN")}</strong>
+                              <div className="offer-pricing">
+                                <div className="offer-price-main">
+                                  <del>₹{offer.price.toLocaleString("en-IN")}</del>
+                                  <strong>
+                                    ₹{offer.offerPrice.toLocaleString("en-IN")}
+                                  </strong>
+                                </div>
+                                <span className="offer-savings">
+                                  Save ₹{(offer.price - offer.offerPrice).toLocaleString("en-IN")}
+                                </span>
+                              </div>
+                              <div className="offer-delivery">
+                                <svg
+                                  width="18"
+                                  height="18"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.6"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M2.5 6.5h12v10h-12zM14.5 10h4l3 3v3.5h-7z" />
+                                  <circle cx="7" cy="18" r="1.8" />
+                                  <circle cx="18" cy="18" r="1.8" />
+                                </svg>
                                 <span>Free delivery</span>
                               </div>
                               <button
@@ -795,8 +941,8 @@ export default function App() {
                                 disabled={!available || cartLoading}
                                 onClick={() => handleAddOffer(offer.productNames)}
                               >
-                                {available ? "Shop now" : "Currently unavailable"}
-                                {available && <Icon name="arrow" size={17} />}
+                                Add Bundle to Cart
+                                <Icon name="arrow" size={17} />
                               </button>
                             </div>
                           </article>
@@ -830,7 +976,7 @@ export default function App() {
                           <Icon name="arrow" size={18} />
                         </button>
                         <button
-                          className="text-link"
+                          className="text-link catalogue-browse-desktop"
                           onClick={() => {
                             setQuery("")
                             setPanel("search")
@@ -861,6 +1007,16 @@ export default function App() {
                         </div>
                       </div>
                     )}
+                    <button
+                      className="text-link catalogue-browse-mobile"
+                      type="button"
+                      onClick={() => {
+                        setQuery("")
+                        setPanel("search")
+                      }}
+                    >
+                      Browse all products <Icon name="arrow" size={18} />
+                    </button>
                     <div className="marquee-caption">
                       <span className="moving-dot" /> Explore every product in the collection.
                       <span className="swipe-note">Swipe or use arrows to explore</span>
@@ -1170,6 +1326,17 @@ export default function App() {
                         f
                       </button>
                     </div>
+                    <div className="footer-contact">
+                      <h3>Contact us</h3>
+                      <div className="footer-contact-links">
+                        {CONTACT_NUMBERS.map(({ href, label }) => (
+                          <a key={href} href={href}>
+                            <Icon name="phone" size={13} />
+                            <span>{label}</span>
+                          </a>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                   <div className="footer-column">
                     <h3>Shop</h3>
@@ -1295,8 +1462,12 @@ export default function App() {
                         {info === "Contact" ? (
                           <div className="info-text contact-details">
                             <p>Call us</p>
-                            <a href="tel:+918105241814">+91 81052 41814</a>
-                            <a href="tel:+919448570617">+91 94485 70617</a>
+                            {CONTACT_NUMBERS.map(({ href, label }) => (
+                              <a key={href} href={href}>
+                                <Icon name="phone" size={14} />
+                                {label}
+                              </a>
+                            ))}
                             <p>Email</p>
                             <a href="mailto:Info@dermaaura.health">Info@dermaaura.health</a>
                             <a
@@ -1323,6 +1494,20 @@ export default function App() {
                         >
                           Find your essentials
                         </Button>
+                        {info === "Our story" && (
+                          <div className="story-contact">
+                            <h3>Contact us</h3>
+                            <p>Have a question? We'd love to hear from you.</p>
+                            <div className="story-contact-links">
+                              {CONTACT_NUMBERS.map(({ href, label }) => (
+                                <a key={href} href={href}>
+                                  <Icon name="phone" size={14} />
+                                  <span>{label}</span>
+                                </a>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </>
                     ) : (
                       <>

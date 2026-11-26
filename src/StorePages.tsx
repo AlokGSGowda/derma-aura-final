@@ -179,8 +179,54 @@ function isOrderDelivered(order: CustomerOrder) {
   return order.status === "delivered" || order.shipment?.status === "delivered"
 }
 
+function getOrderStatusTone(
+  order: CustomerOrder,
+  delivered: boolean,
+  trackingStatus?: string,
+) {
+  const status = `${trackingStatus ?? ""} ${order.shipment?.status ?? ""} ${order.status}`
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+
+  if (/\b(cancelled|canceled|failed)\b/.test(status)) return "is-negative"
+  if (delivered) return "is-delivered"
+  if (/in transit|out for delivery/.test(status)) return "is-transit"
+  if (/prepar|pack|pickup scheduled/.test(status)) return "is-preparing"
+  return "is-confirmed"
+}
+
+function OrderProductThumbnail({
+  src,
+  name,
+}: {
+  src: string | null
+  name: string
+}) {
+  const [failed, setFailed] = useState(false)
+
+  if (!src || failed) {
+    return (
+      <span className="paid-order-item-placeholder" aria-hidden="true">
+        <Icon name="bag" size={19} />
+      </span>
+    )
+  }
+
+  return (
+    <img
+      className="paid-order-item-image"
+      src={src}
+      alt={name}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
+  )
+}
+
 export function OrdersPage({ userId }: { userId: string | null }) {
   const [orders, setOrders] = useState<CustomerOrder[]>([])
+  const [productImagesById, setProductImagesById] = useState<Record<string, string>>({})
   const [filter, setFilter] = useState<OrdersFilter>("all")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -189,6 +235,28 @@ export function OrdersPage({ userId }: { userId: string | null }) {
   const [trackingLoading, setTrackingLoading] = useState<Record<string, boolean>>({})
   const [trackingErrors, setTrackingErrors] = useState<Record<string, string>>({})
   const [expandedOrders, setExpandedOrders] = useState<Record<string, boolean>>({})
+
+  useEffect(() => {
+    if (!userId) return
+    let active = true
+    getProducts()
+      .then((products) => {
+        if (!active) return
+        const images: Record<string, string> = {}
+        products.forEach((product) => {
+          const imageUrl = adaptCatalogProduct(product).imageUrl
+          if (imageUrl) images[product.id] = imageUrl
+        })
+        setProductImagesById(images)
+      })
+      .catch((cause: unknown) => {
+        console.error("Could not load product images for order history", cause)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [userId])
 
   async function loadTracking(orderId: string) {
     setTrackingLoading((current) => ({ ...current, [orderId]: true }))
@@ -260,8 +328,8 @@ export function OrdersPage({ userId }: { userId: string | null }) {
         <Breadcrumb current="My orders" />
         <PageHeading
           eyebrow="YOUR DERMA AURA ORDER HISTORY"
-          title={<>A little care, <em>on its way.</em></>}
-          description="Follow your deliveries, see what has arrived, and check any cash-on-delivery orders."
+          title="My Orders"
+          description="Track and manage your skincare purchases."
         />
         {!userId ? (
           <section className="orders-empty">
@@ -331,22 +399,38 @@ export function OrdersPage({ userId }: { userId: string | null }) {
                     : formatShipmentTime(shipmentTime)
                   const tracking = trackingByOrder[order.id]
                   const timeline = getOrderTimeline(order, tracking)
+                  const itemCount = order.items.reduce(
+                    (total, item) => total + Number(item.quantity),
+                    0,
+                  )
+                  const paymentMethodLabel = order.paymentMethod
+                    ? order.paymentMethod === "cod"
+                      ? "Cash on delivery"
+                      : order.paymentMethod.replace(/[_-]+/g, " ")
+                    : null
+                  const paymentStatusLabel = order.payment_status === "paid"
+                    ? "Paid"
+                    : codOrder
+                      ? "Due on delivery"
+                      : "Payment pending"
                   return (
                     <article className="paid-order-card" key={order.id}>
                       <header className="paid-order-header">
                         <div>
-                          <span className="eyebrow">ORDER</span>
-                          <h2>{order.order_number}</h2>
-                          <p>
-                            {order.payment_status === "paid" ? "Paid" : "Placed"}{" "}
-                            {new Date(order.paid_at || order.created_at).toLocaleDateString("en-IN", {
+                          <span className="eyebrow">ORDER PLACED</span>
+                          <h2>
+                            {new Date(order.placed_at || order.created_at).toLocaleDateString("en-IN", {
                               day: "numeric",
                               month: "long",
                               year: "numeric",
                             })}
+                          </h2>
+                          <p>
+                            {paymentStatusLabel}
+                            {paymentMethodLabel ? ` · ${paymentMethodLabel}` : ""}
                           </p>
                         </div>
-                        <span className="paid-order-status">
+                        <span className={`paid-order-status ${getOrderStatusTone(order, delivered, tracking?.status)}`}>
                           <Icon name={delivered ? "check" : codOrder ? "bag" : "check"} size={15} />
                           {delivered
                             ? "Completed"
@@ -360,7 +444,12 @@ export function OrdersPage({ userId }: { userId: string | null }) {
                       <ul className="paid-order-items">
                         {order.items.map((item) => (
                           <li key={item.id}>
-                            <span className="paid-order-item-icon"><Icon name="leaf" size={18} /></span>
+                            <span className="paid-order-item-art">
+                              <OrderProductThumbnail
+                                src={productImagesById[item.product_id] ?? null}
+                                name={item.product_name}
+                              />
+                            </span>
                             <div className="paid-order-item-details">
                               <strong>{item.product_name}</strong>
                               {(item.variant_name || item.size_label) && (
@@ -372,17 +461,45 @@ export function OrdersPage({ userId }: { userId: string | null }) {
                           </li>
                         ))}
                       </ul>
-                      <footer className="paid-order-footer">
-                        <span>{order.items.length} {order.items.length === 1 ? "item" : "items"}</span>
-                        <span>
-                          {order.payment_status === "paid"
-                            ? "Total paid"
-                            : codOrder
-                              ? "Due on delivery"
-                              : "Payment pending"}
-                          <strong>{rupees(Number(order.total_amount))}</strong>
-                        </span>
-                      </footer>
+                      <section className="paid-order-summary" aria-label="Order summary">
+                        <div className="paid-order-summary-heading">
+                          <span>{itemCount} {itemCount === 1 ? "item" : "items"}</span>
+                          <details className="paid-order-reference">
+                            <summary>Order details</summary>
+                            <span>Order ID: {order.order_number}</span>
+                          </details>
+                        </div>
+                        <dl className="paid-order-totals">
+                          <div>
+                            <dt>Product subtotal</dt>
+                            <dd>{rupees(Number(order.subtotal))}</dd>
+                          </div>
+                          {Number(order.discount_amount) > 0 && (
+                            <div className="is-discount">
+                              <dt>Discount</dt>
+                              <dd>−{rupees(Number(order.discount_amount))}</dd>
+                            </div>
+                          )}
+                          <div>
+                            <dt>Delivery</dt>
+                            <dd>
+                              {Number(order.shipping_fee) > 0
+                                ? rupees(Number(order.shipping_fee))
+                                : "Free"}
+                            </dd>
+                          </div>
+                          <div className="paid-order-total">
+                            <dt>{codOrder && order.payment_status !== "paid" ? "Due on delivery" : "Order total"}</dt>
+                            <dd>{rupees(Number(order.total_amount))}</dd>
+                          </div>
+                        </dl>
+                        <div className="paid-order-payment">
+                          {paymentMethodLabel && (
+                            <span>Payment method <strong>{paymentMethodLabel}</strong></span>
+                          )}
+                          <span>Payment status <strong>{paymentStatusLabel}</strong></span>
+                        </div>
+                      </section>
                       <section className="paid-order-shipment" aria-label="Shipment details">
                           <div className="paid-order-shipment-summary">
                             <div>
@@ -392,25 +509,20 @@ export function OrdersPage({ userId }: { userId: string | null }) {
                               </strong>
                               {statusUpdatedAt && (
                                 <span className="paid-order-status-time">
-                                  Updated {statusUpdatedAt}
+                                  Last updated {statusUpdatedAt}
                                 </span>
                               )}
-                              {delivered && (
-                                <span className="paid-order-completed">Completed</span>
-                              )}
-                              {codOrder && order.payment_status !== "paid" && (
-                                <span>Pay {rupees(Number(order.total_amount))} in cash when delivered</span>
-                              )}
                               {(order.shipment?.awb_number || order.shipment?.consignment_number) && (
-                                <span>
-                                  Tracking number: {order.shipment.awb_number || order.shipment.consignment_number}
+                                <span className="paid-order-tracking-number">
+                                  Tracking no. {order.shipment.awb_number || order.shipment.consignment_number}
                                 </span>
                               )}
                               {order.shipment && (
-                                <span>
-                                  Delivery partner: {order.shipment.courier_service || order.shipment.provider}
+                                <span className="paid-order-courier">
+                                  {order.shipment.courier_service || order.shipment.provider}
                                 </span>
                               )}
+                              {delivered && <span className="paid-order-completed">Delivered</span>}
                             </div>
                             <button
                               className="paid-order-track-button"
@@ -431,7 +543,7 @@ export function OrdersPage({ userId }: { userId: string | null }) {
                               }}
                             >
                               <Icon name={expandedOrders[order.id] ? "minus" : "plus"} size={14} />
-                              {expandedOrders[order.id] ? "Hide timeline" : "View delivery timeline"}
+                              {expandedOrders[order.id] ? "Hide timeline" : "Track Order"}
                             </button>
                           </div>
                           {expandedOrders[order.id] && (
@@ -907,7 +1019,7 @@ export function ConcernsPage() {
                       </div>
                       <div className="product-card-actions">
                         <button
-                          className="add-button"
+                          className={`add-button${!p.variantId ? " is-unavailable" : ""}`}
                             disabled={cartLoading}
                             onClick={async () => {
                               setCartActionError("")
@@ -927,6 +1039,7 @@ export function ConcernsPage() {
                               }
                             }}
                           >
+                            <Icon name="bag" size={14} />
                             {!p.variantId
                               ? "Unavailable"
                               : cartLoading

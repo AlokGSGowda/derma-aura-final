@@ -20,6 +20,7 @@ import { resolveProductImageUrl } from '@/lib/product-images'
 export interface UIProduct {
   id: string
   variantId: string | null
+  stockQuantity: number | null
   name: string
   type: string
   price: number | null
@@ -60,6 +61,7 @@ export function adaptProduct(
   return {
     id: product.id,
     variantId: defaultVariant?.id ?? null,
+    stockQuantity: defaultVariant?.stock_quantity ?? null,
     name: product.name,
     type: product.benefit_label ?? '',
     price,
@@ -99,6 +101,7 @@ export function adaptCatalogProduct(row: any): UIProduct {
   return {
     id: row.id,
     variantId: defaultVariant?.id ?? null,
+    stockQuantity: defaultVariant?.stock_quantity ?? null,
     name: row.name,
     type: row.benefit_label ?? '',
     price,
