@@ -2023,8 +2023,14 @@ export function BagPage({
                       autoComplete="postal-code"
                       inputMode="numeric"
                       pattern="[0-9]{6}"
+                      maxLength={6}
                       value={shippingAddress.pincode}
-                      onChange={(event) => updateShippingAddress("pincode", event.target.value)}
+                      onChange={(event) =>
+                        updateShippingAddress(
+                          "pincode",
+                          event.target.value.replace(/\D/g, "").slice(0, 6),
+                        )
+                      }
                       required
                     />
                   </label>
