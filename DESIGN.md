@@ -59,6 +59,10 @@ Deep brown is used for text on beige where the specified ivory/beige pairing wou
 
 ## Clickable flows and demo boundaries
 
+- The homepage opens with a two-slide bundle promotion carousel before the
+  existing brand hero. It supports timed rotation, manual controls, touch and
+  keyboard navigation, reduced-motion preferences, and the existing bundle
+  add-to-cart handlers.
 - Product search, category filters, add-to-bag, quantity adjustment and subtotal calculations work in memory.
 - Routine combo adds three essentials; SPF and serum calls to action add their corresponding product.
 - Offer countdown is illustrative and resets on page reload.
@@ -79,8 +83,8 @@ Deep brown is used for text on beige where the specified ivory/beige pairing wou
 - Concerns supports multiple skin concerns (OR matching), skin type, product type,
   price ranges, price sorting, removable filter chips, clear-all and empty states.
 - Footer concern links preselect a concern. Product recommendations are illustrative.
-- Bag supports quantity changes, item removal, shipping calculation and the GLOW10
-  discount. Its contents and coupon survive client-side page navigation.
+- Bag supports quantity changes, item removal, shipping calculation and coupon
+  discounts. Its contents and coupon survive client-side page navigation.
 - Checkout redirects guests to `#/sign-in?next=bag`; sign-up preserves that return
   destination. Completing the demo form returns the user to their unchanged bag.
 - Demo sign-in accepts sample details and does not verify credentials, save

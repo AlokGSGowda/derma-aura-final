@@ -26,19 +26,56 @@ export interface ShippingAddress {
 
 export type CheckoutMethod = 'razorpay' | 'cod'
 
-export async function getShiprocketShippingRate(
+export interface AppliedCoupon {
+  code: string
+  discountAmount: number
+  validatedSubtotal: number
+  validatedUserId: string | null
+}
+
+export interface CouponValidationResult {
+  eligible: boolean
+  discountAmount: number
+  subtotal: number
+  message?: string
+}
+
+export async function validateCoupon(
+  cartId: string,
+  code: string,
+): Promise<CouponValidationResult> {
+  const { data, error } = await supabase.functions.invoke('razorpay', {
+    body: { action: 'validate-coupon', cartId, code },
+  })
+  if (error) await throwFunctionError(error)
+  if (
+    !data ||
+    typeof data.eligible !== 'boolean' ||
+    typeof data.discountAmount !== 'number' ||
+    typeof data.subtotal !== 'number'
+  ) {
+    throw new Error('The checkout service returned an invalid coupon result.')
+  }
+  return {
+    eligible: data.eligible,
+    discountAmount: data.discountAmount,
+    subtotal: data.subtotal,
+    message: typeof data.message === 'string' ? data.message : undefined,
+  }
+}
+
+export async function checkDeliveryServiceability(
   cartId: string,
   pincode: string,
   paymentMethod: CheckoutMethod,
-): Promise<number> {
+): Promise<void> {
   const { data, error } = await supabase.functions.invoke('razorpay', {
-    body: { action: 'get-shipping-rate', cartId, pincode, paymentMethod },
+    body: { action: 'check-delivery-serviceability', cartId, pincode, paymentMethod },
   })
   if (error) await throwFunctionError(error)
-  if (!Number.isFinite(data?.shippingFee) || data.shippingFee < 0) {
-    throw new Error('The delivery service returned an invalid shipping rate.')
+  if (data?.serviceable !== true) {
+    throw new Error('Shiprocket could not confirm delivery serviceability for this PIN code.')
   }
-  return Number(data.shippingFee)
 }
 
 export interface RazorpayPaymentResponse {
@@ -103,6 +140,11 @@ async function throwFunctionError(error: Error): Promise<never> {
     if (error.context.status === 404) {
       throw new Error(
         'The checkout function is not deployed to this Supabase project yet. Deploy the razorpay Edge Function, then try again.',
+      )
+    }
+    if (body?.error === 'Unsupported payment action.') {
+      throw new Error(
+        'The checkout service needs an update before delivery can be confirmed. Please try again later.',
       )
     }
     throw new Error(body?.error || error.message)

@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState } from "react"
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type TouchEvent,
+} from "react"
 
 import { Icon, Button, type UIProduct } from "./storefront"
 import {
@@ -24,10 +31,11 @@ import {
   createRazorpayOrder,
   openRazorpayCheckout,
   verifyRazorpayPayment,
+  type AppliedCoupon,
   type CheckoutMethod,
   type ShippingAddress,
 } from "@/services/razorpay"
-import type { Coupon, ProductVariant } from "@/lib/types"
+import type { ProductVariant } from "@/lib/types"
 import "./pages.css"
 
 const reviews = [
@@ -65,53 +73,10 @@ const reviews = [
   },
 ]
 
-const HERO_SHOWCASE_PRODUCTS = [
-  {
-    key: "melaura",
-    name: "Melaura Anti Pigmentation Cream",
-    alt: "Derma Aura Melaura Anti Pigmentation Cream tube",
-    image: "/images/hero-products/melaura-anti-pigmentation.webp",
-    fallbackSlug: "melaura-anti-pigmentation-cream",
-  },
-  {
-    key: "aura-shield",
-    name: "Aura Shield SPF 50 PA+++ Sunscreen",
-    alt: "Derma Aura Aura Shield SPF 50 PA+++ Sunscreen tube",
-    image: "/images/hero-products/aura-shield-sunscreen.webp",
-    fallbackSlug: "aura-shield-sunscreen",
-  },
-  {
-    key: "cera-aura",
-    name: "Cera Aura Ceramide Moisturizer",
-    alt: "Derma Aura Cera Aura Ceramide Moisturizer tube",
-    image: "/images/hero-products/cera-aura-moisturizer.webp",
-    fallbackSlug: "cera-aura-moisturizer",
-  },
-] as const
-
-type HeroShowcaseKey = (typeof HERO_SHOWCASE_PRODUCTS)[number]["key"]
-
 const CONTACT_NUMBERS = [
   { label: "+91 8105241814", href: "tel:+918105241814" },
   { label: "+91 9448570617", href: "tel:+919448570617" },
 ] as const
-
-function isHeroShowcaseProduct(product: UIProduct, key: HeroShowcaseKey) {
-  const name = product.name.toLowerCase().replace(/[^a-z0-9]+/g, " ")
-  if (key === "melaura") {
-    return (
-      (name.includes("melaura") || name.includes("mela aura")) &&
-      name.includes("pigmentation")
-    )
-  }
-  if (key === "aura-shield") {
-    return name.includes("aura shield") && name.includes("sunscreen")
-  }
-  return (
-    name.includes("cera aura") &&
-    (name.includes("moisturizer") || name.includes("ceramide"))
-  )
-}
 
 function isMatchingOfferProduct(productName: string, targetName: string) {
   const normalize = (name: string) =>
@@ -131,11 +96,318 @@ function isMatchingOfferProduct(productName: string, targetName: string) {
   return product.includes(target)
 }
 
+type BundleOffer = {
+  id: string
+  title: string
+  productNames: string[]
+  originalPrice: number
+  offerPrice: number
+  theme: "sun" | "glow"
+  products: Array<{
+    name: string
+    image: string
+    alt: string
+    position: string
+  }>
+}
+
+const BUNDLE_OFFERS: BundleOffer[] = [
+  {
+    id: "everyday-sun-hydration",
+    title: "Everyday Sun & Hydration",
+    productNames: ["Aura Shield Sunscreen", "Cera Aura Moisturizer"],
+    originalPrice: 920,
+    offerPrice: 849,
+    theme: "sun",
+    products: [
+      {
+        name: "Aura Shield Sunscreen",
+        image: "/images/hero-products/aura-shield-sunscreen.webp",
+        alt: "Derma Aura Aura Shield Sunscreen, SPF 50 PA+++",
+        position: "aura-shield",
+      },
+      {
+        name: "Cera Aura Moisturizer",
+        image: "/images/hero-products/cera-aura-moisturizer.webp",
+        alt: "Derma Aura Cera Aura Ceramide Moisturizer",
+        position: "cera-aura",
+      },
+    ],
+  },
+  {
+    id: "complete-glow-routine",
+    title: "The Complete Glow Routine",
+    productNames: [
+      "Aura Shield Sunscreen",
+      "Cera Aura Moisturizer",
+      "Mela Aura Anti-Pigmentation Cream",
+    ],
+    originalPrice: 1300,
+    offerPrice: 1199,
+    theme: "glow",
+    products: [
+      {
+        name: "Melaura Anti-Pigmentation Cream",
+        image: "/images/hero-products/melaura-anti-pigmentation.webp",
+        alt: "Derma Aura Melaura Anti-Pigmentation Cream",
+        position: "melaura",
+      },
+      {
+        name: "Aura Shield Sunscreen",
+        image: "/images/hero-products/aura-shield-sunscreen.webp",
+        alt: "Derma Aura Aura Shield Sunscreen, SPF 50 PA+++",
+        position: "aura-shield",
+      },
+      {
+        name: "Cera Aura Moisturizer",
+        image: "/images/hero-products/cera-aura-moisturizer.webp",
+        alt: "Derma Aura Cera Aura Ceramide Moisturizer",
+        position: "cera-aura",
+      },
+    ],
+  },
+]
+
+function PromotionalOfferCarousel({
+  catalogueProducts,
+  cartLoading,
+  onAddOffer,
+}: {
+  catalogueProducts: UIProduct[]
+  cartLoading: boolean
+  onAddOffer: (productNames: string[]) => void
+}) {
+  const [activeSlide, setActiveSlide] = useState(0)
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const [interactionPaused, setInteractionPaused] = useState(false)
+  const [reducedMotion, setReducedMotion] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  )
+  const interactionTimer = useRef<number | null>(null)
+  const touchStartX = useRef<number | null>(null)
+
+  useEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)")
+    const updatePreference = () => setReducedMotion(preference.matches)
+    preference.addEventListener("change", updatePreference)
+    return () => preference.removeEventListener("change", updatePreference)
+  }, [])
+
+  useEffect(() => {
+    if (
+      reducedMotion ||
+      hovered ||
+      focused ||
+      interactionPaused
+    ) {
+      return
+    }
+
+    const timer = window.setInterval(() => {
+      setActiveSlide((current) => (current + 1) % BUNDLE_OFFERS.length)
+    }, 5000)
+    return () => window.clearInterval(timer)
+  }, [
+    focused,
+    hovered,
+    interactionPaused,
+    reducedMotion,
+  ])
+
+  useEffect(
+    () => () => {
+      if (interactionTimer.current !== null) {
+        window.clearTimeout(interactionTimer.current)
+      }
+    },
+    [],
+  )
+
+  function pauseForInteraction() {
+    setInteractionPaused(true)
+    if (interactionTimer.current !== null) {
+      window.clearTimeout(interactionTimer.current)
+    }
+    interactionTimer.current = window.setTimeout(() => {
+      setInteractionPaused(false)
+      interactionTimer.current = null
+    }, 5000)
+  }
+
+  function showSlide(index: number) {
+    setActiveSlide((index + BUNDLE_OFFERS.length) % BUNDLE_OFFERS.length)
+    pauseForInteraction()
+  }
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+    if (event.key === "ArrowLeft") {
+      event.preventDefault()
+      showSlide(activeSlide - 1)
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault()
+      showSlide(activeSlide + 1)
+    }
+  }
+
+  function handleBlur(event: FocusEvent<HTMLElement>) {
+    const nextTarget = event.relatedTarget
+    if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
+      setFocused(false)
+    }
+  }
+
+  function handleTouchStart(event: TouchEvent<HTMLElement>) {
+    touchStartX.current = event.changedTouches[0]?.clientX ?? null
+  }
+
+  function handleTouchEnd(event: TouchEvent<HTMLElement>) {
+    const startX = touchStartX.current
+    const endX = event.changedTouches[0]?.clientX
+    touchStartX.current = null
+    if (startX === null || endX === undefined) return
+    if (startX - endX > 45) showSlide(activeSlide + 1)
+    else if (endX - startX > 45) showSlide(activeSlide - 1)
+  }
+
+  return (
+    <section
+      className="promo-offers section-shell"
+      role="region"
+      aria-label="Promotional bundle offers"
+      aria-roledescription="carousel"
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
+      onFocusCapture={() => setFocused(true)}
+      onBlurCapture={handleBlur}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={() => {
+        touchStartX.current = null
+      }}
+    >
+      <div className="promo-offers-window">
+        <div
+          className="promo-offers-track"
+          style={{ transform: `translateX(-${activeSlide * 100}%)` }}
+          aria-live="off"
+        >
+          {BUNDLE_OFFERS.map((offer, index) => {
+            const available = offer.productNames.every((name) => {
+              const product = catalogueProducts.find((item) =>
+                isMatchingOfferProduct(item.name, name),
+              )
+              return product?.variantId && (product.stockQuantity ?? 0) > 0
+            })
+            const active = activeSlide === index
+
+            return (
+              <article
+                className={`offer-slide offer-slide--${offer.theme}`}
+                key={offer.id}
+                aria-hidden={!active}
+                aria-roledescription="slide"
+                aria-label={`${index + 1} of ${BUNDLE_OFFERS.length}: ${offer.title}`}
+              >
+                <div className="offer-copy">
+                  <span className="offer-label">BUNDLE OFFER</span>
+                  <h2>{offer.title}</h2>
+                  <ul className="offer-product-list">
+                    {offer.products.map((product) => (
+                      <li key={product.position}>{product.name}</li>
+                    ))}
+                  </ul>
+                  <div className="offer-price-line">
+                    <del>₹{offer.originalPrice.toLocaleString("en-IN")}</del>
+                    <strong>₹{offer.offerPrice.toLocaleString("en-IN")}</strong>
+                    <span className="offer-savings">
+                      Save ₹{(offer.originalPrice - offer.offerPrice).toLocaleString("en-IN")}
+                    </span>
+                  </div>
+                  <div className="offer-delivery">
+                    <Icon name="check" size={16} />
+                    <span>Free delivery</span>
+                  </div>
+                  <button
+                    className="offer-shop-button"
+                    type="button"
+                    disabled={!available || cartLoading}
+                    tabIndex={active ? 0 : -1}
+                    aria-label={`Shop now: ${offer.title}`}
+                    onClick={() => {
+                      pauseForInteraction()
+                      onAddOffer(offer.productNames)
+                    }}
+                  >
+                    SHOP NOW <Icon name="arrow" size={18} />
+                  </button>
+                </div>
+                <div className="offer-stage">
+                  <div className="offer-sunlight" aria-hidden="true" />
+                  <div className="offer-podium" aria-hidden="true" />
+                  {offer.products.map((product) => (
+                    <img
+                      className={`offer-product-image offer-product-image--${product.position}`}
+                      key={product.position}
+                      src={product.image}
+                      alt={product.alt}
+                      loading={index === 0 ? "eager" : "lazy"}
+                      fetchPriority={index === 0 ? "high" : "auto"}
+                      decoding="async"
+                      draggable={false}
+                    />
+                  ))}
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      </div>
+      <button
+        className="offer-carousel-arrow offer-carousel-arrow--previous"
+        type="button"
+        aria-label="Previous offer"
+        onClick={() => showSlide(activeSlide - 1)}
+      >
+        <Icon name="arrow" size={18} />
+      </button>
+      <button
+        className="offer-carousel-arrow offer-carousel-arrow--next"
+        type="button"
+        aria-label="Next offer"
+        onClick={() => showSlide(activeSlide + 1)}
+      >
+        <Icon name="arrow" size={18} />
+      </button>
+      <div
+        className={`offer-carousel-pagination offer-carousel-pagination--${BUNDLE_OFFERS[activeSlide].theme}`}
+        role="group"
+        aria-label="Choose an offer"
+      >
+        {BUNDLE_OFFERS.map((offer, index) => (
+          <button
+            key={offer.id}
+            className={activeSlide === index ? "active" : ""}
+            type="button"
+            aria-label={`Show offer ${index + 1}: ${offer.title}`}
+            aria-current={activeSlide === index ? "true" : undefined}
+            onClick={() => showSlide(index)}
+          />
+        ))}
+      </div>
+    </section>
+  )
+}
+
 const infoCopy: Record<string, string> = {
   "Our story":
     "Derma Aura was born from a vision to make a meaningful difference in the way people care for their skin. Rooted in dermatological science and inspired by the belief that healthy skin nurtures confidence, we strive to bring together innovation, quality, and care in every product we create. We believe skincare is more than treating a concern—it is about restoring comfort, embracing individuality, and helping people feel their best in their own skin. Every step of our journey reflects a simple promise: to care with purpose, innovate with passion, and inspire confidence that shines from within.\n\nDerma Aura — The science behind your glow.",
   Shipping:
-    "Free delivery on orders above ₹349. For orders of ₹349 or less, delivery charges are calculated using Shiprocket for your delivery PIN code.",
+    "Delivery is ₹50 on orders below ₹349 after discounts. Orders of ₹349 or more ship free.",
   Returns:
     "Your peace of mind matters. For this concept, unopened products are eligible for return within 7 days of delivery. No purchases are processed in this demo.",
   FAQ: "Start simple: cleanse, treat, moisturise, and protect. Introduce one active at a time, patch test before use, and wear SPF every morning.",
@@ -146,7 +418,7 @@ const infoCopy: Record<string, string> = {
 export default function App() {
   const [route, setRoute] = useState<Route>(readRoute)
   const [productSlug, setProductSlug] = useState(readProductSlug)
-  const [coupon, setCoupon] = useState<Coupon | null>(null)
+  const [coupon, setCoupon] = useState<AppliedCoupon | null>(null)
   const [checkoutLoading, setCheckoutLoading] = useState(false)
   const [panel, setPanel] = useState<"search" | null>(null)
   const [menu, setMenu] = useState(false)
@@ -156,17 +428,11 @@ export default function App() {
   const [email, setEmail] = useState("")
   const [subscribed, setSubscribed] = useState(false)
   const [scrolled, setScrolled] = useState(false)
-  const [stage, setStage] = useState(0)
   const [products, setProducts] = useState<UIProduct[]>([])
   const [catalogueProducts, setCatalogueProducts] = useState<UIProduct[]>([])
   const [productLoadError, setProductLoadError] = useState("")
-  const [auraShieldVariant, setAuraShieldVariant] = useState<ProductVariant | null>(null)
-  const [auraShieldLoadError, setAuraShieldLoadError] = useState("")
-  const [auraShieldAdding, setAuraShieldAdding] = useState(false)
   const [expandedProducts, setExpandedProducts] = useState<string[]>([])
   const [dataLoading, setDataLoading] = useState(true)
-  const serumRef = useRef<HTMLElement>(null)
-  const auraShieldAddInProgress = useRef(false)
   const catalogueRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const dialogRef = useRef<HTMLElement>(null)
@@ -183,15 +449,6 @@ export default function App() {
     refresh: refreshCart,
   } = useCart()
   const count = summary?.itemCount ?? 0
-  const heroShowcaseProducts = HERO_SHOWCASE_PRODUCTS.map((item) => {
-    const product =
-      catalogueProducts.find((candidate) =>
-        isHeroShowcaseProduct(candidate, item.key),
-      ) ??
-      products.find((candidate) => isHeroShowcaseProduct(candidate, item.key))
-    return { ...item, slug: product?.slug ?? item.fallbackSlug }
-  })
-
   useEffect(() => {
     const syncRoute = () => {
       setRoute(readRoute())
@@ -240,39 +497,6 @@ export default function App() {
         if (!mounted) return
         setProducts(adaptProducts(featured))
         setCatalogueProducts(adaptProducts(catalogue))
-        const auraShieldProduct =
-          catalogue.find(
-            (product) =>
-              product.name.trim().toLowerCase() === "aura shield sunscreen",
-          ) ??
-          catalogue.find(
-            (product) => product.name.trim().toLowerCase() === "aura shield",
-          )
-        if (!auraShieldProduct) {
-          setAuraShieldLoadError("Aura Shield Sunscreen is currently unavailable.")
-        } else {
-          try {
-            const variants = await getProductVariants(auraShieldProduct.id)
-            if (!mounted) return
-            const active50gVariant = variants.find(
-              (variant) =>
-                variant.is_active &&
-                variant.size_label?.replace(/\s+/g, "").toLowerCase() === "50g",
-            )
-            if (!active50gVariant) {
-              setAuraShieldLoadError(
-                "The active 50 g Aura Shield variant is currently unavailable.",
-              )
-            } else {
-              setAuraShieldVariant(active50gVariant)
-            }
-          } catch (error) {
-            console.error("Failed to load the Aura Shield variant", error)
-            setAuraShieldLoadError(
-              "Aura Shield details could not be loaded. Please try again later.",
-            )
-          }
-        }
       } catch (err) {
         console.error("Failed to load initial data", err)
         setProductLoadError(
@@ -385,13 +609,6 @@ export default function App() {
   useEffect(() => {
     const onScroll = () => {
       setScrolled(window.scrollY > 40)
-      if (serumRef.current) {
-        const rect = serumRef.current.getBoundingClientRect()
-        const progress =
-          (window.innerHeight - rect.top) /
-          (window.innerHeight + rect.height * 0.3)
-        setStage(progress > 0.72 ? 2 : progress > 0.36 ? 1 : 0)
-      }
     }
     onScroll()
     window.addEventListener("scroll", onScroll, { passive: true })
@@ -508,39 +725,6 @@ export default function App() {
           ? error.message
           : "Could not add this offer to your bag. Please try again.",
       )
-    }
-  }
-  async function handleShopAuraShield() {
-    if (auraShieldAddInProgress.current) return
-    if (!auraShieldVariant) {
-      setNotice(auraShieldLoadError || "Aura Shield Sunscreen is unavailable.")
-      return
-    }
-    if (auraShieldVariant.stock_quantity <= 0) {
-      setNotice("Aura Shield Sunscreen is currently out of stock.")
-      return
-    }
-    if (cartLoading) {
-      setNotice("Your bag is still loading. Please try again.")
-      return
-    }
-
-    auraShieldAddInProgress.current = true
-    setAuraShieldAdding(true)
-    try {
-      await addToCart(auraShieldVariant.id, 1)
-      setNotice("Aura Shield added to your bag.")
-      navigate("bag")
-    } catch (error) {
-      console.error("Could not add Aura Shield to bag", error)
-      setNotice(
-        error instanceof Error
-          ? error.message
-          : "Could not add Aura Shield to your bag. Please try again.",
-      )
-    } finally {
-      auraShieldAddInProgress.current = false
-      setAuraShieldAdding(false)
     }
   }
   async function handleAdd(p: UIProduct) {
@@ -663,6 +847,13 @@ export default function App() {
     <>
       {!dataLoading && (
             <>
+              <div className="announcement-bar" role="note">
+                <p>
+                  Flat 5% OFF on your first order above ₹500{" "}
+                  <span aria-hidden="true">|</span> Use Code:{" "}
+                  <strong>WELCOME5</strong>
+                </p>
+              </div>
               <header className={`nav ${scrolled ? "scrolled" : ""}`}>
                 <div className="nav-inner">
                   <button
@@ -773,183 +964,11 @@ export default function App() {
                 />
               ) : (
                 <main>
-                  <section className="brand-hero" aria-labelledby="brand-hero-title">
-                    <div className="brand-hero-inner">
-                      <div className="brand-hero-copy">
-                        <h1 id="brand-hero-title">
-                          Beauty that begins
-                          <br />
-                          <em>Beneath the Surface.</em>
-                        </h1>
-                        <p>Thoughtful skincare for your everyday.</p>
-                        <ul className="brand-hero-trust" aria-label="Product assurances">
-                          <li><Icon name="check" size={15} /><span>Clinically Tested</span></li>
-                          <li><Icon name="shield" size={15} /><span>Dermatologically Recommended</span></li>
-                        </ul>
-                        <div className="brand-hero-actions">
-                          <button
-                            className="brand-hero-primary"
-                            onClick={() =>
-                              document
-                                .getElementById("shop")
-                                ?.scrollIntoView({ behavior: "smooth" })
-                            }
-                          >
-                            Shop the collection <Icon name="arrow" size={18} />
-                          </button>
-                          <button
-                            className="brand-hero-secondary"
-                            onClick={() => setInfo("Our story")}
-                          >
-                            Discover our story
-                          </button>
-                        </div>
-                      </div>
-                      <div
-                        className="brand-hero-portrait hero-product-stage"
-                        role="group"
-                        aria-label="Featured Derma Aura skincare products"
-                      >
-                        <div className="hero-product-glow" aria-hidden="true" />
-                        <div className="hero-pedestal" aria-hidden="true">
-                          <span className="hero-pedestal-top" />
-                        </div>
-                        {heroShowcaseProducts.map((product) => (
-                          <a
-                            key={product.key}
-                            className={`hero-showcase-product hero-showcase-product--${product.key}`}
-                            href={`#/product/${encodeURIComponent(product.slug)}`}
-                            aria-label={`View ${product.name} product details`}
-                          >
-                            <img
-                              src={product.image}
-                              alt={product.alt}
-                              loading="eager"
-                              decoding="async"
-                              fetchPriority={
-                                product.key === "aura-shield" ? "high" : "auto"
-                              }
-                              draggable={false}
-                            />
-                          </a>
-                        ))}
-                      </div>
-                    </div>
-                  </section>
-                  <section className="offers-section section-shell" aria-labelledby="offers-title">
-                    <div className="offers-heading">
-                      <span className="eyebrow">A LITTLE MORE CARE, FOR LESS</span>
-                      <h2 id="offers-title">Skincare <em>offers.</em></h2>
-                      <p>Bundle your daily essentials and enjoy free delivery.</p>
-                    </div>
-                    <div className="offers-grid">
-                      {[
-                        {
-                          title: "Everyday Sun & Hydration",
-                          productNames: ["Aura Shield Sunscreen", "Cera Aura Moisturizer"],
-                          products: ["Aura Shield Sunscreen", "Cera Aura Moisturizer"],
-                          price: 920,
-                          offerPrice: 849,
-                          image: "/images/offers/everyday-sun-hydration.webp",
-                          imageAlt:
-                            "Aura Shield Sunscreen and Cera Aura Moisturizer on a sandstone pedestal",
-                        },
-                        {
-                          title: "The Complete Glow Routine",
-                          productNames: [
-                            "Aura Shield Sunscreen",
-                            "Cera Aura Moisturizer",
-                            "Mela Aura Anti-Pigmentation Cream",
-                          ],
-                          products: [
-                            "Aura Shield Sunscreen",
-                            "Cera Aura Moisturizer",
-                            "Mela Aura Anti-Pigmentation Cream",
-                          ],
-                          price: 1300,
-                          offerPrice: 1199,
-                          image: "/images/offers/complete-glow-routine.webp",
-                          imageAlt:
-                            "Melaura Cream, Aura Shield Sunscreen and Cera Aura Moisturizer on a sandstone pedestal",
-                        },
-                      ].map((offer) => {
-                        const offerProducts = offer.productNames.map((name) =>
-                          catalogueProducts.find((product) =>
-                            isMatchingOfferProduct(product.name, name),
-                          ),
-                        )
-                        const available = offerProducts.every(
-                          (product) =>
-                            product?.variantId && (product.stockQuantity ?? 0) > 0,
-                        )
-
-                        return (
-                          <article className="offer-card" key={offer.title}>
-                            <div className="offer-card-visual">
-                              <img
-                                src={offer.image}
-                                alt={offer.imageAlt}
-                                width={720}
-                                height={780}
-                                loading="lazy"
-                                decoding="async"
-                              />
-                            </div>
-                            <div className="offer-card-content">
-                              <span className="eyebrow">BUNDLE OFFER</span>
-                              <h3>{offer.title}</h3>
-                              <ul className="offer-products">
-                                {offer.products.map((name) => (
-                                  <li key={name}>
-                                    <Icon name="check" size={15} />
-                                    <span>{name}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                              <div className="offer-pricing">
-                                <div className="offer-price-main">
-                                  <del>₹{offer.price.toLocaleString("en-IN")}</del>
-                                  <strong>
-                                    ₹{offer.offerPrice.toLocaleString("en-IN")}
-                                  </strong>
-                                </div>
-                                <span className="offer-savings">
-                                  Save ₹{(offer.price - offer.offerPrice).toLocaleString("en-IN")}
-                                </span>
-                              </div>
-                              <div className="offer-delivery">
-                                <svg
-                                  width="18"
-                                  height="18"
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="1.6"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  aria-hidden="true"
-                                >
-                                  <path d="M2.5 6.5h12v10h-12zM14.5 10h4l3 3v3.5h-7z" />
-                                  <circle cx="7" cy="18" r="1.8" />
-                                  <circle cx="18" cy="18" r="1.8" />
-                                </svg>
-                                <span>Free delivery</span>
-                              </div>
-                              <button
-                                className="offer-shop-button"
-                                type="button"
-                                disabled={!available || cartLoading}
-                                onClick={() => handleAddOffer(offer.productNames)}
-                              >
-                                Add Bundle to Cart
-                                <Icon name="arrow" size={17} />
-                              </button>
-                            </div>
-                          </article>
-                        )
-                      })}
-                    </div>
-                  </section>
+                  <PromotionalOfferCarousel
+                    catalogueProducts={catalogueProducts}
+                    cartLoading={cartLoading}
+                    onAddOffer={handleAddOffer}
+                  />
                   <section className="shop-section catalogue-section" id="shop">
                     <div className="section-heading section-shell">
                       <div>
@@ -1037,149 +1056,6 @@ export default function App() {
                       <span>
                         <span className="india-mark">IN</span> Made for Indian skin
                       </span>
-                    </div>
-                  </section>
-                  <section
-                    className={`serum-section stage-${stage}`}
-                    id="ingredients"
-                    ref={serumRef}
-                  >
-                    <div className="section-heading centered">
-                      <span className="eyebrow">
-                        AURA SHIELD SUNSCREEN
-                      </span>
-                      <h2>Meet your everyday sun shield.</h2>
-                      <p>
-                        Discover our daily essential: Aura Shield Sunscreen.
-                      </p>
-                      <span className="shield-product-type">
-                        Broad-Spectrum Hybrid-Filter Sunscreen
-                      </span>
-                    </div>
-                    <div className="serum-anatomy">
-                      <div className="glow-orbit orbit-one" />
-                      <div className="glow-orbit orbit-two" />
-                      <div className="serum-center">
-                        <div className="serum-glow" />
-                        <img
-                          className="shield-product-image"
-                          src="/images/Derma%20Aura%20Aura%20Shield%20Sunscreen%20Tube.png"
-                          alt="Derma Aura Aura Shield Sunscreen tube, SPF 50 PA+++, 50 g"
-                        />
-                        <span className="floating-drop drop-one" />
-                        <span className="floating-drop drop-two" />
-                        <span className="floating-drop drop-three" />
-                      </div>
-                      <div className="ingredient ingredient-c">
-                        <div className="ingredient-icon">
-                          <Icon name="sun" />
-                        </div>
-                        <div>
-                          <h3>Organic + Mineral Filters</h3>
-                          <p>
-                            Ethylhexyl methoxycinnamate, avobenzone, zinc oxide
-                            and titanium dioxide together.
-                          </p>
-                        </div>
-                        <span className="callout-line" />
-                      </div>
-                      <div className="ingredient ingredient-n">
-                        <div className="ingredient-icon">
-                          <Icon name="drop" />
-                        </div>
-                        <div>
-                          <h3>Iron Oxides</h3>
-                          <p>
-                            Help block visible light, a recognised melasma
-                            relapse trigger.
-                          </p>
-                        </div>
-                        <span className="callout-line" />
-                      </div>
-                      <div className="ingredient ingredient-h">
-                        <div className="ingredient-icon">
-                          <Icon name="drop" />
-                        </div>
-                        <div>
-                          <h3>Phospholipids</h3>
-                          <p>
-                            Improve spreadability and absorption, leaving no
-                            visible white patches.
-                          </p>
-                        </div>
-                        <span className="callout-line" />
-                      </div>
-                      <div className="ingredient ingredient-e">
-                        <div className="ingredient-icon">
-                          <Icon name="shield" />
-                        </div>
-                        <div>
-                          <h3>Suncat DE Booster</h3>
-                          <p>
-                            Supports SPF performance, UVA/UVB balance and
-                            photostability.
-                          </p>
-                        </div>
-                        <span className="callout-line" />
-                      </div>
-                    </div>
-                    <div className="serum-bottom">
-                      <div className="serum-purchase">
-                        <div className="shield-price">
-                          <strong>
-                            {auraShieldVariant
-                              ? `₹${Number(auraShieldVariant.price).toLocaleString("en-IN")}`
-                              : "Price unavailable"}
-                          </strong>
-                          {auraShieldVariant && (
-                            <span>
-                              {auraShieldVariant.size_label?.replace(
-                                /^\s*50\s*g\s*$/i,
-                                "50 g",
-                              )}{" "}
-                              · SPF 50 PA+++
-                            </span>
-                          )}
-                        </div>
-                        <button
-                          className="button"
-                          type="button"
-                          disabled={
-                            !auraShieldVariant ||
-                            auraShieldVariant.stock_quantity <= 0 ||
-                            auraShieldAdding ||
-                            cartLoading
-                          }
-                          onClick={handleShopAuraShield}
-                        >
-                          {auraShieldAdding ? "Adding to bag…" : "Shop Aura Shield"}
-                          <Icon name="arrow" size={17} />
-                        </button>
-                      </div>
-                      {auraShieldLoadError && !auraShieldVariant && (
-                        <p className="shield-availability" role="alert">
-                          {auraShieldLoadError}
-                        </p>
-                      )}
-                      <p>
-                        Broader shield. Zero white cast. Visibly brighter skin.
-                      </p>
-                    </div>
-                    <div
-                      className="stage-indicator"
-                      aria-label={`Sunscreen animation frame ${stage + 1} of 3`}
-                    >
-                      {["The shield", "The filters", "Everyday SPF"].map((label, i) => (
-                        <button
-                          key={label}
-                          className={stage === i ? "active" : ""}
-                          onClick={() => setStage(i)}
-                          aria-label={`Show ${label}`}
-                        >
-                          <span />
-                          {label}
-                        </button>
-                      ))}
                     </div>
                   </section>
                   <section className="review-section" id="reviews">
@@ -1286,7 +1162,7 @@ export default function App() {
                       </div>
                       <small aria-live="polite">
                         {subscribed
-                          ? "Demo complete. Your welcome code: GLOW10."
+                          ? "Thanks for subscribing. WELCOME5 gives 5% off your first order above ₹500."
                           : "Only the good stuff. Pinky promise."}
                       </small>
                     </form>
@@ -1384,16 +1260,32 @@ export default function App() {
                     {["Our story", "Our ingredients", "Our community"].map((s, i) => (
                       <button
                         key={s}
-                        onClick={() =>
-                          i === 0
-                            ? setInfo(s)
-                            : route === "home"
-                              ? document
-                                  .getElementById(i === 1 ? "ingredients" : "reviews")
-                                  ?.scrollIntoView({ behavior: "smooth" })
-                              : (window.location.hash =
-                                  i === 1 ? "ingredients" : "reviews")
-                        }
+                        onClick={() => {
+                          if (i === 0) {
+                            setInfo(s)
+                          } else if (i === 1) {
+                            const sunscreen = catalogueProducts.find(
+                              (product) =>
+                                product.name.trim().toLowerCase() ===
+                                  "aura shield sunscreen" ||
+                                product.name.trim().toLowerCase() ===
+                                  "aura shield",
+                            )
+                            if (sunscreen) {
+                              window.location.hash = `/product/${encodeURIComponent(sunscreen.slug)}`
+                            } else {
+                              setNotice(
+                                "Sunscreen product details are currently unavailable.",
+                              )
+                            }
+                          } else if (route === "home") {
+                            document
+                              .getElementById("reviews")
+                              ?.scrollIntoView({ behavior: "smooth" })
+                          } else {
+                            window.location.hash = "reviews"
+                          }
+                        }}
                       >
                         {s}
                       </button>
@@ -1458,6 +1350,12 @@ export default function App() {
                     {info ? (
                       <>
                         <span className="eyebrow">THE DERMA AURA WAY</span>
+                        {info === "Our story" && (
+                          <div className="story-intro">
+                            <h1>Beauty Beneath the Surface.</h1>
+                            <p>Thoughtful skincare for your everyday.</p>
+                          </div>
+                        )}
                         <h2>{info}</h2>
                         {info === "Contact" ? (
                           <div className="info-text contact-details">

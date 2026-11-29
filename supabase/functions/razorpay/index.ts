@@ -23,6 +23,23 @@ type CartRow = {
   } | null
 }
 
+type CouponRecord = {
+  id: string
+  code: string
+  discount_type: string
+  discount_value: number
+  minimum_order_value: number
+  maximum_discount: number | null
+  usage_limit: number | null
+  per_user_limit: number | null
+  starts_at: string | null
+  expires_at: string | null
+}
+
+type CouponEligibility =
+  | { eligible: true; couponId: string; discountAmount: number }
+  | { eligible: false; message: string }
+
 function bundleProductType(name: string | null): string | null {
   const normalized = (name ?? '').toLowerCase()
   if (normalized.includes('aura shield') || normalized.includes('sunscreen')) return 'sunscreen'
@@ -127,6 +144,8 @@ function positiveNumber(name: string): number | null {
 }
 
 const SHIPROCKET_API = 'https://apiv2.shiprocket.in/v1/external'
+const FREE_DELIVERY_THRESHOLD = 349
+const STANDARD_DELIVERY_CHARGE = 50
 
 function shiprocketConfiguration() {
   const names = [
@@ -210,23 +229,24 @@ async function shiprocketRequest(
   return result
 }
 
-async function getShiprocketShippingFee(
+async function ensureShiprocketServiceable(
   deliveryPincode: string,
   isCod: boolean,
-): Promise<number> {
-  const configuration = shiprocketConfiguration()
-  if (configuration.missing.length) {
-    throw new Error(`Shiprocket delivery rates are unavailable. Configure: ${configuration.missing.join(', ')}.`)
-  }
+): Promise<void> {
   if (!/^\d{6}$/.test(deliveryPincode)) {
-    throw new Error('Enter a valid 6-digit delivery PIN code to calculate shipping.')
+    throw new Error('Enter a valid 6-digit delivery PIN code to check delivery availability.')
+  }
+  const pickupPincode = Deno.env.get('SHIPROCKET_PICKUP_PINCODE')?.trim() ?? ''
+  const weight = positiveNumber('SHIPROCKET_PARCEL_WEIGHT_KG')
+  if (!/^\d{6}$/.test(pickupPincode) || weight === null) {
+    throw new Error('Shiprocket delivery serviceability is not configured for this store.')
   }
 
   const token = await getShiprocketToken()
   const query = new URLSearchParams({
-    pickup_postcode: Deno.env.get('SHIPROCKET_PICKUP_PINCODE')!.trim(),
+    pickup_postcode: pickupPincode,
     delivery_postcode: deliveryPincode,
-    weight: String(configuration.weight),
+    weight: String(weight),
     cod: isCod ? '1' : '0',
   })
   const serviceability = await shiprocketRequest(
@@ -237,14 +257,191 @@ async function getShiprocketShippingFee(
   const couriers = Array.isArray(data?.available_courier_companies)
     ? data.available_courier_companies as Array<Record<string, unknown>>
     : []
-  const rates = couriers
-    .filter((courier) => courier.freight_charge != null)
-    .map((courier) => Number(courier.freight_charge))
-    .filter((rate) => Number.isFinite(rate) && rate >= 0)
-  if (!rates.length) {
+  if (!couriers.length) {
     throw new Error('Shiprocket has no courier available for this delivery PIN code.')
   }
-  return Math.round(Math.min(...rates) * 100) / 100
+}
+
+function serviceabilityErrorResponse(error: unknown): Response {
+  const message = error instanceof Error
+    ? error.message
+    : 'Shiprocket delivery serviceability could not be confirmed.'
+  const status = message.startsWith('Enter a valid') ? 400
+    : message.includes('no courier available') ? 422
+    : 502
+  return jsonResponse({ error: message }, status)
+}
+
+async function validateCouponEligibility(
+  admin: ReturnType<typeof createClient>,
+  code: string,
+  userId: string | null,
+  subtotal: number,
+): Promise<CouponEligibility> {
+  const normalizedCode = code.trim().toUpperCase()
+  const { data, error } = await admin
+    .from('coupons')
+    .select('id, code, discount_type, discount_value, minimum_order_value, maximum_discount, usage_limit, per_user_limit, starts_at, expires_at')
+    .eq('code', normalizedCode)
+    .eq('is_active', true)
+    .maybeSingle()
+  if (error) throw error
+
+  const coupon = data as CouponRecord | null
+  if (!coupon) {
+    return { eligible: false, message: 'This coupon code is not valid or active.' }
+  }
+
+  const now = new Date().toISOString()
+  if (
+    (coupon.starts_at && coupon.starts_at > now) ||
+    (coupon.expires_at && coupon.expires_at < now)
+  ) {
+    return { eligible: false, message: 'This coupon is not currently available.' }
+  }
+  if (subtotal < Number(coupon.minimum_order_value || 0)) {
+    return { eligible: false, message: 'Your cart does not meet this coupon’s minimum value.' }
+  }
+
+  if (coupon.usage_limit != null) {
+    const { count, error: usageError } = await admin
+      .from('coupon_redemptions')
+      .select('id', { count: 'exact', head: true })
+      .eq('coupon_id', coupon.id)
+    if (usageError) throw usageError
+    if ((count ?? 0) >= Number(coupon.usage_limit)) {
+      return { eligible: false, message: 'This coupon has reached its redemption limit.' }
+    }
+  }
+
+  if (coupon.per_user_limit != null) {
+    if (!userId) {
+      return { eligible: false, message: 'Sign in to use this coupon.' }
+    }
+    const { count, error: userUsageError } = await admin
+      .from('coupon_redemptions')
+      .select('id', { count: 'exact', head: true })
+      .eq('coupon_id', coupon.id)
+      .eq('user_id', userId)
+    if (userUsageError) throw userUsageError
+    if ((count ?? 0) >= Number(coupon.per_user_limit)) {
+      return { eligible: false, message: 'You have already redeemed this coupon.' }
+    }
+  }
+
+  if (coupon.code === 'WELCOME5') {
+    if (!userId) {
+      return { eligible: false, message: 'Sign in to use this first-order coupon.' }
+    }
+    const { data: previousOrders, error: previousOrdersError } = await admin
+      .from('orders')
+      .select('id')
+      .eq('user_id', userId)
+      .in('status', ['confirmed', 'processing', 'shipped', 'delivered', 'refunded'])
+      .limit(1)
+    if (previousOrdersError) throw previousOrdersError
+    if (previousOrders?.length) {
+      return { eligible: false, message: 'WELCOME5 is available only on your first order.' }
+    }
+  }
+
+  let discountAmount = coupon.discount_type.includes('percent')
+    ? subtotal * Number(coupon.discount_value) / 100
+    : Number(coupon.discount_value)
+  if (coupon.maximum_discount != null) {
+    discountAmount = Math.min(discountAmount, Number(coupon.maximum_discount))
+  }
+  discountAmount = Math.min(subtotal, Math.round(discountAmount))
+
+  return { eligible: true, couponId: coupon.id, discountAmount }
+}
+
+async function validateCoupon(request: Request, body: Record<string, unknown>) {
+  const supabaseUrl = requiredEnv('SUPABASE_URL')
+  const anonKey = requiredEnv('SUPABASE_ANON_KEY')
+  const authorization = request.headers.get('Authorization')
+  const token = authorization?.startsWith('Bearer ')
+    ? authorization.slice('Bearer '.length)
+    : ''
+  let userId: string | null = null
+
+  if (token && token !== anonKey) {
+    const authClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
+    const { data: { user }, error: authError } = await authClient.auth.getUser(token)
+    if (authError || !user) {
+      return jsonResponse({ error: 'Your session has expired. Sign in again.' }, 401)
+    }
+    userId = user.id
+  }
+
+  const cartId = typeof body.cartId === 'string' ? body.cartId : ''
+  const code = typeof body.code === 'string' ? body.code.trim() : ''
+  if (!cartId || !code || code.length > 64) {
+    return jsonResponse({ error: 'A bag and coupon code are required.' }, 400)
+  }
+
+  const admin = createClient(
+    supabaseUrl,
+    requiredEnv('SUPABASE_SERVICE_ROLE_KEY'),
+    { auth: { persistSession: false, autoRefreshToken: false } },
+  )
+  const { data: cart, error: cartError } = await admin
+    .from('carts')
+    .select('id, user_id, status')
+    .eq('id', cartId)
+    .maybeSingle()
+  if (cartError) throw cartError
+  if (!cart || cart.status !== 'active') {
+    return jsonResponse({ error: 'This bag is no longer active. Refresh and try again.' }, 400)
+  }
+  if (cart.user_id && cart.user_id !== userId) {
+    return jsonResponse({ error: 'This bag belongs to a different account.' }, 403)
+  }
+
+  const { data: cartRows, error: itemsError } = await admin
+    .from('cart_items')
+    .select(`
+      id,
+      quantity,
+      variant:product_variants!inner (
+        id,
+        product_id,
+        sku,
+        variant_name,
+        size_label,
+        price,
+        compare_at_price,
+        stock_quantity,
+        is_active,
+        product:products!inner (name, is_active)
+      )
+    `)
+    .eq('cart_id', cartId)
+  if (itemsError) throw itemsError
+  const items = (cartRows ?? []) as unknown as CartRow[]
+  if (!items.length) return jsonResponse({ error: 'Your bag is empty.' }, 400)
+  if (items.some((item) =>
+    !item.variant ||
+    !item.variant.is_active ||
+    !item.variant.product?.is_active ||
+    !Number.isInteger(item.quantity) ||
+    item.quantity < 1 ||
+    item.quantity > item.variant.stock_quantity
+  )) {
+    return jsonResponse({ error: 'A bag item is unavailable or has insufficient stock.' }, 409)
+  }
+
+  const subtotal = calculateBundlePricing(items).subtotal
+  const eligibility = await validateCouponEligibility(admin, code, userId, subtotal)
+  return jsonResponse({
+    eligible: eligibility.eligible,
+    discountAmount: eligibility.eligible ? eligibility.discountAmount : 0,
+    subtotal,
+    ...(!eligibility.eligible ? { message: eligibility.message } : {}),
+  })
 }
 
 function mapShiprocketStatus(status: unknown): string {
@@ -508,10 +705,10 @@ async function retryShiprocketPickup(
   }
 }
 
-async function getShippingRate(request: Request, body: Record<string, unknown>) {
+async function checkDeliveryServiceability(request: Request, body: Record<string, unknown>) {
   const authorization = request.headers.get('Authorization')
   if (!authorization?.startsWith('Bearer ')) {
-    return jsonResponse({ error: 'Sign in to calculate delivery charges.' }, 401)
+    return jsonResponse({ error: 'Sign in to check delivery availability.' }, 401)
   }
 
   const supabaseUrl = requiredEnv('SUPABASE_URL')
@@ -556,26 +753,24 @@ async function getShippingRate(request: Request, body: Record<string, unknown>) 
 
   const { data: cartRows, error: itemsError } = await admin
     .from('cart_items')
-    .select('quantity, variant:product_variants!inner(price, is_active, product:products!inner(is_active))')
+    .select('quantity, variant:product_variants!inner(is_active, product:products!inner(is_active))')
     .eq('cart_id', cartId)
   if (itemsError) throw itemsError
   const items = (cartRows ?? []) as Array<{
     quantity: number
-    variant: { price: number; is_active: boolean; product: { is_active: boolean } | null } | null
+    variant: { is_active: boolean; product: { is_active: boolean } | null } | null
   }>
   if (!items.length) return jsonResponse({ error: 'Your bag is empty.' }, 400)
   if (items.some((item) => !item.variant?.is_active || !item.variant.product?.is_active)) {
     return jsonResponse({ error: 'A bag item is no longer available. Refresh your bag and try again.' }, 409)
   }
 
-  const subtotal = items.reduce(
-    (sum, item) => sum + Number(item.variant!.price) * item.quantity,
-    0,
-  )
-  const shippingFee = subtotal > 349
-    ? 0
-    : await getShiprocketShippingFee(pincode, paymentMethod === 'cod')
-  return jsonResponse({ shippingFee })
+  try {
+    await ensureShiprocketServiceable(pincode, paymentMethod === 'cod')
+  } catch (error) {
+    return serviceabilityErrorResponse(error)
+  }
+  return jsonResponse({ serviceable: true })
 }
 
 async function createOrder(
@@ -713,61 +908,29 @@ async function createOrder(
   const subtotal = bundlePricing.subtotal
   let couponId: string | null = null
   let discountAmount = 0
-  const couponCode = typeof body.couponCode === 'string' ? body.couponCode.trim().toUpperCase() : ''
+  const couponCode = typeof body.couponCode === 'string' ? body.couponCode.trim() : ''
   if (couponCode) {
-    const now = new Date().toISOString()
-    const { data: coupon, error } = await admin
-      .from('coupons')
-      .select('*')
-      .eq('code', couponCode)
-      .eq('is_active', true)
-      .maybeSingle()
-    if (error) throw error
-    if (
-      !coupon ||
-      (coupon.starts_at && coupon.starts_at > now) ||
-      (coupon.expires_at && coupon.expires_at < now) ||
-      subtotal < Number(coupon.minimum_order_value || 0)
-    ) {
-      return jsonResponse({ error: 'The applied coupon is no longer valid. Remove it and try again.' }, 409)
+    const eligibility = await validateCouponEligibility(admin, couponCode, user.id, subtotal)
+    if (!eligibility.eligible) {
+      return jsonResponse({ error: eligibility.message }, 409)
     }
-    if (coupon.usage_limit != null) {
-      const { count, error: usageError } = await admin
-        .from('coupon_redemptions')
-        .select('id', { count: 'exact', head: true })
-        .eq('coupon_id', coupon.id)
-      if (usageError) throw usageError
-      if ((count ?? 0) >= Number(coupon.usage_limit)) {
-        return jsonResponse({ error: 'This coupon has reached its redemption limit.' }, 409)
-      }
-    }
-    if (coupon.per_user_limit != null) {
-      const { count, error: userUsageError } = await admin
-        .from('coupon_redemptions')
-        .select('id', { count: 'exact', head: true })
-        .eq('coupon_id', coupon.id)
-        .eq('user_id', user.id)
-      if (userUsageError) throw userUsageError
-      if ((count ?? 0) >= Number(coupon.per_user_limit)) {
-        return jsonResponse({ error: 'You have already used this coupon the maximum number of times.' }, 409)
-      }
-    }
-    couponId = coupon.id
-    discountAmount = coupon.discount_type.includes('percent')
-      ? subtotal * Number(coupon.discount_value) / 100
-      : Number(coupon.discount_value)
-    if (coupon.maximum_discount != null) {
-      discountAmount = Math.min(discountAmount, Number(coupon.maximum_discount))
-    }
-    discountAmount = Math.min(subtotal, Math.round(discountAmount))
+    couponId = eligibility.couponId
+    discountAmount = eligibility.discountAmount
   }
 
-  const shippingFee = subtotal > 349
-    ? 0
-    : await getShiprocketShippingFee(
+  const merchandiseTotal = subtotal - discountAmount
+  const freeShipping =
+    bundlePricing.discount > 0 ||
+    merchandiseTotal >= FREE_DELIVERY_THRESHOLD
+  try {
+    await ensureShiprocketServiceable(
       shippingAddress.pincode,
       paymentMethod === 'cod',
     )
+  } catch (error) {
+    return serviceabilityErrorResponse(error)
+  }
+  const shippingFee = freeShipping ? 0 : STANDARD_DELIVERY_CHARGE
   const totalAmount = subtotal + shippingFee - discountAmount
   const amountInPaise = Math.round(totalAmount * 100)
   if (
@@ -1446,7 +1609,10 @@ Deno.serve(async (request) => {
 
   try {
     const body = await request.json() as Record<string, unknown>
-    if (body.action === 'get-shipping-rate') return await getShippingRate(request, body)
+    if (body.action === 'check-delivery-serviceability') {
+      return await checkDeliveryServiceability(request, body)
+    }
+    if (body.action === 'validate-coupon') return await validateCoupon(request, body)
     if (body.action === 'create-order') return await createOrder(request, body, 'razorpay')
     if (body.action === 'create-cod-order') return await createOrder(request, body, 'cod')
     if (body.action === 'verify-payment') return await verifyPayment(request, body)

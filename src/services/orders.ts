@@ -1,14 +1,13 @@
 /**
  * Orders data access layer.
  *
- * Covers `orders`, `order_items`, `addresses`, `coupons`, `payments` and
- * `shipments` per DATABASE_SCHEMA.md.
+ * Covers `orders`, `order_items`, `addresses`, `payments` and `shipments`
+ * per DATABASE_SCHEMA.md. Coupon validation is handled by the checkout Edge Function.
  */
 import { supabase } from '@/lib/supabase'
 import type {
   Address,
   AddressInsert,
-  Coupon,
   Order,
   OrderInsert,
   OrderItem,
@@ -126,31 +125,6 @@ export async function setDefaultAddress(userId: string, addressId: string): Prom
     .eq('id', addressId)
     .eq('user_id', userId)
   if (error) throw error
-}
-
-/* ------------------------------------------------------------------ */
-/* Coupons                                                            */
-/* ------------------------------------------------------------------ */
-export async function getCouponByCode(code: string): Promise<Coupon | null> {
-  const now = new Date().toISOString()
-  const { data, error } = await supabase
-    .from('coupons')
-    .select('*')
-    .eq('code', code.trim().toUpperCase())
-    .eq('is_active', true)
-    .maybeSingle()
-
-  if (error || !data) return null
-  const coupon = data as Coupon
-  if (coupon.expires_at && new Date(coupon.expires_at) < new Date(now)) return null
-  if (coupon.starts_at && new Date(coupon.starts_at) > new Date(now)) return null
-  return coupon
-}
-
-export async function getAllCoupons(): Promise<Coupon[]> {
-  const { data, error } = await supabase.from('coupons').select('*').eq('is_active', true)
-  if (error) throw error
-  return (data ?? []) as Coupon[]
 }
 
 /* ------------------------------------------------------------------ */

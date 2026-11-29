@@ -8,21 +8,22 @@ import {
 } from "@/services/products"
 import { useCart } from "@/store/cart-context"
 import { useAuth } from "@/store/auth-context"
-import { createAddress, getAddresses, getCouponByCode, getCustomerOrders } from "@/services/orders"
+import { createAddress, getAddresses, getCustomerOrders } from "@/services/orders"
 import { getShiprocketTracking, type ShiprocketTrackingResponse } from "@/services/shiprocket"
 import { adaptCatalogProduct, adaptProduct } from "@/lib/product-adapter"
 import { resolveProductImageUrl } from "@/lib/product-images"
 import { getAverageRating } from "@/services/reviews"
 import type {
   Address,
-  Coupon,
   Order,
   OrderItem,
   ProductWithDetails,
   Shipment,
 } from "@/lib/types"
 import {
-  getShiprocketShippingRate,
+  checkDeliveryServiceability,
+  validateCoupon,
+  type AppliedCoupon,
   type CheckoutMethod,
   type ShippingAddress,
 } from "@/services/razorpay"
@@ -44,6 +45,8 @@ export function readProductSlug() {
 }
 
 const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`
+const FREE_DELIVERY_THRESHOLD = 349
+const STANDARD_DELIVERY_CHARGE = 50
 
 function formatTrackingTime(timestamp?: number) {
   if (!timestamp) return null
@@ -1103,8 +1106,8 @@ type BagProps = {
   cartId: string | null
   user: { id: string; email: string | null; full_name: string | null } | null
   onCheckout: (address?: ShippingAddress, paymentMethod?: CheckoutMethod) => void
-  coupon: Coupon | null
-  setCoupon: (value: Coupon | null) => void
+  coupon: AppliedCoupon | null
+  setCoupon: (value: AppliedCoupon | null) => void
   checkoutLoading: boolean
   summary: {
     itemCount: number
@@ -1370,7 +1373,7 @@ export function ProductDetailPage({
             )}
             <div className="product-detail-assurance">
               <span><Icon name="leaf" size={17} /> Thoughtful ingredients</span>
-              <span><Icon name="arrow" size={16} /> Free delivery above ₹349</span>
+              <span><Icon name="arrow" size={16} /> Free delivery on orders of ₹349 or more</span>
             </div>
           </section>
         </div>
@@ -1414,6 +1417,7 @@ export function BagPage({
 }: BagProps) {
   const [code, setCode] = useState("")
   const [couponError, setCouponError] = useState("")
+  const [couponLoading, setCouponLoading] = useState(false)
   const [deliveryStep, setDeliveryStep] = useState(false)
   const [paymentMethod, setPaymentMethod] = useState<CheckoutMethod>("razorpay")
   const [savedAddresses, setSavedAddresses] = useState<Address[]>([])
@@ -1421,10 +1425,12 @@ export function BagPage({
   const [saveAddress, setSaveAddress] = useState(false)
   const [addressError, setAddressError] = useState("")
   const [addressesLoading, setAddressesLoading] = useState(false)
-  const [shippingQuote, setShippingQuote] = useState<number | null>(null)
-  const [shippingQuoteLoading, setShippingQuoteLoading] = useState(false)
-  const [shippingQuoteError, setShippingQuoteError] = useState("")
-  const [shippingQuoteRetry, setShippingQuoteRetry] = useState(0)
+  const [serviceabilityCheck, setServiceabilityCheck] = useState<{
+    pincode: string
+    paymentMethod: CheckoutMethod
+  } | null>(null)
+  const [serviceabilityLoading, setServiceabilityLoading] = useState(false)
+  const [serviceabilityError, setServiceabilityError] = useState("")
   const [shippingAddress, setShippingAddress] = useState<ShippingAddress>({
     recipientName: user?.full_name ?? "",
     phone: "",
@@ -1485,19 +1491,24 @@ export function BagPage({
 
   const items = summary?.items ?? []
   const subtotal = summary?.subtotal ?? 0
-  const discount = coupon && subtotal >= Number(coupon.minimum_order_value || 0)
-    ? Math.round(Math.min(
-        coupon.discount_type.includes("percent")
-          ? subtotal * Number(coupon.discount_value) / 100
-          : Number(coupon.discount_value),
-        coupon.maximum_discount == null
-          ? Number.POSITIVE_INFINITY
-          : Number(coupon.maximum_discount),
-        subtotal,
-      ))
-    : 0
-  const freeShipping = subtotal > 349
-  const shipping = freeShipping ? 0 : shippingQuote ?? 0
+  const deliveryPincode = shippingAddress.pincode.trim()
+  const couponNeedsRevalidation =
+    coupon !== null &&
+    (
+      Math.round(coupon.validatedSubtotal * 100) !== Math.round(subtotal * 100) ||
+      coupon.validatedUserId !== (user?.id ?? null)
+    )
+  const discount =
+    coupon && !couponNeedsRevalidation ? coupon.discountAmount : 0
+  const freeShipping =
+    (summary?.bundleDiscount ?? 0) > 0 ||
+    subtotal - discount >= FREE_DELIVERY_THRESHOLD
+  const shipping = freeShipping ? 0 : STANDARD_DELIVERY_CHARGE
+  const total = subtotal + shipping - discount
+  const serviceabilityVerified =
+    serviceabilityCheck !== null &&
+    serviceabilityCheck.pincode === deliveryPincode &&
+    serviceabilityCheck.paymentMethod === paymentMethod
   const savings =
     items.reduce(
       (sum, item) =>
@@ -1508,40 +1519,34 @@ export function BagPage({
     ) + (summary?.bundleDiscount ?? 0) + discount
 
   useEffect(() => {
-    if (freeShipping) {
-      setShippingQuote(0)
-      setShippingQuoteError("")
-      setShippingQuoteLoading(false)
-      return
-    }
-    if (!user || !cartId || !/^\d{6}$/.test(shippingAddress.pincode)) {
-      setShippingQuote(null)
-      setShippingQuoteError("")
-      setShippingQuoteLoading(false)
+    if (!user || !cartId || !count || !/^\d{6}$/.test(deliveryPincode)) {
+      setServiceabilityCheck(null)
+      setServiceabilityError("")
+      setServiceabilityLoading(false)
       return
     }
 
     let active = true
-    setShippingQuote(null)
-    setShippingQuoteError("")
+    setServiceabilityCheck(null)
+    setServiceabilityError("")
+    setServiceabilityLoading(true)
     const timer = window.setTimeout(() => {
-      setShippingQuoteLoading(true)
-      getShiprocketShippingRate(cartId, shippingAddress.pincode, paymentMethod)
-        .then((rate) => {
-          if (active) setShippingQuote(rate)
+      checkDeliveryServiceability(cartId, deliveryPincode, paymentMethod)
+        .then(() => {
+          if (active) setServiceabilityCheck({ pincode: deliveryPincode, paymentMethod })
         })
         .catch((cause: unknown) => {
-          console.error("Could not calculate Shiprocket delivery charges", cause)
+          console.error("Could not check Shiprocket delivery serviceability", cause)
           if (active) {
-            setShippingQuoteError(
+            setServiceabilityError(
               cause instanceof Error
                 ? cause.message
-                : "Delivery charges could not be calculated. Please try again.",
+                : "Delivery serviceability could not be checked. Please try again.",
             )
           }
         })
         .finally(() => {
-          if (active) setShippingQuoteLoading(false)
+          if (active) setServiceabilityLoading(false)
         })
     }, 450)
 
@@ -1551,11 +1556,70 @@ export function BagPage({
     }
   }, [
     cartId,
-    freeShipping,
+    count,
+    deliveryPincode,
     paymentMethod,
-    shippingAddress.pincode,
-    shippingQuoteRetry,
-    user,
+    user?.id,
+  ])
+
+  useEffect(() => {
+    if (!coupon || !couponNeedsRevalidation) return
+    if (!cartId) {
+      setCoupon(null)
+      setCouponLoading(false)
+      setCouponError("Your bag is still loading. Please reapply the coupon.")
+      return
+    }
+
+    let active = true
+    setCouponLoading(true)
+    setCouponError("")
+    validateCoupon(cartId, coupon.code)
+      .then((result) => {
+        if (!active) return
+        if (Math.round(result.subtotal * 100) !== Math.round(subtotal * 100)) {
+          setCoupon(null)
+          setCouponError("Your bag total changed. Refresh your bag and try again.")
+          return
+        }
+        if (!result.eligible) {
+          setCoupon(null)
+          setCouponError(result.message || "This coupon is no longer eligible.")
+          return
+        }
+        setCoupon({
+          code: coupon.code,
+          discountAmount: result.discountAmount,
+          validatedSubtotal: result.subtotal,
+          validatedUserId: user?.id ?? null,
+        })
+      })
+      .catch((error: unknown) => {
+        console.error("Could not revalidate coupon", error)
+        if (active) {
+          setCoupon(null)
+          setCouponError(
+            error instanceof Error
+              ? error.message
+              : "The coupon could not be revalidated. Please try again.",
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setCouponLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [
+    cartId,
+    coupon?.code,
+    coupon?.validatedSubtotal,
+    couponNeedsRevalidation,
+    setCoupon,
+    subtotal,
+    user?.id,
   ])
 
   function updateShippingAddress<K extends keyof ShippingAddress>(field: K, value: ShippingAddress[K]) {
@@ -1565,28 +1629,57 @@ export function BagPage({
 
   async function applyCoupon() {
     if (!code.trim()) return
+    if (!cartId) {
+      setCouponError("Your bag is still loading. Please try again.")
+      return
+    }
+    setCouponLoading(true)
+    setCouponError("")
     try {
-      const c = await getCouponByCode(code)
-      if (!c) {
-        setCouponError("That code isn’t quite right. Try GLOW10.")
+      const result = await validateCoupon(cartId, code)
+      if (!result.eligible) {
+        setCouponError(result.message || "This coupon is not eligible for your bag.")
         return
       }
-      if (subtotal < Number(c.minimum_order_value || 0)) {
-        setCouponError(`This code requires a minimum order of ${rupees(Number(c.minimum_order_value))}.`)
+      if (Math.round(result.subtotal * 100) !== Math.round(subtotal * 100)) {
+        setCouponError("Your bag total changed. Refresh your bag and try again.")
         return
       }
-      setCoupon(c)
-      setCouponError("")
-    } catch {
-      setCouponError("That code isn’t quite right. Try GLOW10.")
+      setCoupon({
+        code: code.trim().toUpperCase(),
+        discountAmount: result.discountAmount,
+        validatedSubtotal: result.subtotal,
+        validatedUserId: user?.id ?? null,
+      })
+    } catch (error) {
+      console.error("Could not validate coupon", error)
+      setCouponError(
+        error instanceof Error
+          ? error.message
+          : "We couldn’t validate that code right now. Please try again.",
+      )
+    } finally {
+      setCouponLoading(false)
     }
   }
 
   async function submitCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setAddressError("")
-    if (!freeShipping && shippingQuote === null) {
-      setAddressError("Enter a valid delivery PIN code and calculate the Shiprocket delivery charge before continuing.")
+    if (couponLoading || couponNeedsRevalidation) {
+      setAddressError("Please wait while we revalidate your coupon.")
+      return
+    }
+    if (!/^\d{6}$/.test(deliveryPincode)) {
+      setAddressError("Enter a valid 6-digit delivery PIN code.")
+      return
+    }
+    if (!serviceabilityVerified) {
+      setAddressError(
+        serviceabilityLoading
+          ? "Please wait while we check delivery serviceability for this PIN code."
+          : serviceabilityError || "Check delivery serviceability for this PIN code before continuing.",
+      )
       return
     }
     if (saveAddress && user) {
@@ -1692,7 +1785,7 @@ export function BagPage({
                 <Icon name="check" size={17} />
                 {freeShipping
                   ? "Free delivery unlocked on your order."
-                  : "Free delivery on orders above ₹349. Delivery charges are calculated with Shiprocket."}
+                  : "Delivery is ₹50 below ₹349. Orders of ₹349 or more ship free."}
               </div>
               {items.map((p) => (
                 <article className="bag-line" key={p.id}>
@@ -1786,15 +1879,7 @@ export function BagPage({
                 <div>
                   <dt>Shipping</dt>
                   <dd className={shipping === 0 ? "summary-free" : ""}>
-                    {freeShipping
-                      ? "Free"
-                      : shippingQuoteLoading
-                        ? "Calculating…"
-                        : shippingQuote !== null
-                          ? rupees(shipping)
-                          : user
-                            ? "Enter PIN"
-                            : "Sign in to calculate"}
+                    {freeShipping ? "Free" : rupees(shipping)}
                   </dd>
                 </div>
                 {coupon && (
@@ -1804,14 +1889,6 @@ export function BagPage({
                   </div>
                 )}
               </dl>
-              {shippingQuoteError && !freeShipping && (
-                <p className="shipping-quote-error" role="alert">
-                  {shippingQuoteError}
-                  <button type="button" onClick={() => setShippingQuoteRetry((value) => value + 1)}>
-                    Retry
-                  </button>
-                </p>
-              )}
               <div className="coupon-area">
                 {coupon ? (
                   <div className="coupon-applied">
@@ -1821,6 +1898,7 @@ export function BagPage({
                     <button
                       onClick={() => {
                         setCoupon(null)
+                        setCouponLoading(false)
                         setCode("")
                         setCouponError("")
                       }}
@@ -1846,13 +1924,15 @@ export function BagPage({
                           setCode(e.target.value)
                           setCouponError("")
                         }}
-                        placeholder="Try GLOW10"
+                        placeholder="Enter coupon code"
                         aria-describedby={
                           couponError ? "coupon-error" : undefined
                         }
                         aria-invalid={!!couponError}
                       />
-                      <button type="submit">Apply</button>
+                      <button type="submit" disabled={couponLoading}>
+                        {couponLoading ? "Checking…" : "Apply"}
+                      </button>
                     </div>
                     {couponError && (
                       <p className="form-error" id="coupon-error" role="alert">
@@ -1861,14 +1941,15 @@ export function BagPage({
                     )}
                   </form>
                 )}
+                {couponLoading && (
+                  <p className="checkout-address-note" role="status">
+                    Checking coupon eligibility…
+                  </p>
+                )}
               </div>
               <div className="summary-total">
                 <span>Total</span>
-                <strong>
-                  {!freeShipping && shippingQuote === null
-                    ? "—"
-                    : rupees(subtotal + shipping - discount)}
-                </strong>
+                <strong>{rupees(total)}</strong>
               </div>
               <p className="summary-tax">Inclusive of all taxes.</p>
               {savings > 0 && (
@@ -2034,6 +2115,21 @@ export function BagPage({
                       required
                     />
                   </label>
+                  {serviceabilityLoading && (
+                    <p className="checkout-address-note" role="status">
+                      Checking delivery availability…
+                    </p>
+                  )}
+                  {serviceabilityVerified && (
+                    <p className="checkout-address-note" role="status">
+                      Delivery is available to {deliveryPincode}.
+                    </p>
+                  )}
+                  {serviceabilityError && (
+                    <p className="checkout-address-error" role="alert">
+                      {serviceabilityError}
+                    </p>
+                  )}
                   <label className="checkout-save-address">
                     <input
                       type="checkbox"
@@ -2068,9 +2164,11 @@ export function BagPage({
                       <span>
                         <strong>Cash on delivery</strong>
                         <small>
-                          {!freeShipping && shippingQuote === null
-                            ? "Delivery charges are added after checking your PIN code."
-                            : `Pay ${rupees(subtotal + shipping - discount)} in cash when your order arrives`}
+                          {serviceabilityLoading
+                            ? "Checking delivery availability for this PIN code."
+                            : serviceabilityVerified
+                              ? `Pay ${rupees(total)} in cash when your order arrives`
+                              : "Check delivery availability for this PIN code before placing your order."}
                         </small>
                       </span>
                     </label>
@@ -2078,12 +2176,12 @@ export function BagPage({
                   <button
                     className="button"
                     type="submit"
-                    disabled={checkoutLoading || shippingQuoteLoading || (!freeShipping && shippingQuote === null)}
+                    disabled={checkoutLoading || couponLoading || couponNeedsRevalidation || serviceabilityLoading || !serviceabilityVerified}
                   >
                     {checkoutLoading
                       ? paymentMethod === "cod" ? "Placing your COD order…" : "Opening secure checkout…"
                       : paymentMethod === "cod"
-                        ? `Place COD order · ${rupees(subtotal + shipping - discount)}`
+                        ? `Place COD order · ${rupees(total)}`
                         : "Pay securely with Razorpay"}
                   </button>
                 </form>
