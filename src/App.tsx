@@ -858,7 +858,7 @@ export default function App() {
                 <div className="nav-inner">
                   <button
                     className="icon-button mobile-menu"
-                    aria-label="Open navigation"
+                    aria-label={menu ? "Close navigation" : "Open navigation"}
                     aria-expanded={menu}
                     onClick={() => setMenu(!menu)}
                   >
