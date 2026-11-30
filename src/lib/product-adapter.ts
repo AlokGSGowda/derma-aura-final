@@ -28,6 +28,7 @@ export interface UIProduct {
   color: string
   kind: string
   badge: string | null
+  prescriptionOnly: boolean
   imageUrl: string | null
   slug: string
   shortDescription: string | null
@@ -69,6 +70,7 @@ export function adaptProduct(
     color: COLOUR_BY_KIND[product.kind || ''] || 'amber',
     kind: product.kind || 'serum',
     badge: product.badge_text || null,
+    prescriptionOnly: product.prescription_only === true,
     imageUrl,
     slug: product.slug,
     shortDescription: product.short_description ?? null,
@@ -109,6 +111,7 @@ export function adaptCatalogProduct(row: any): UIProduct {
     color: COLOUR_BY_KIND[row.kind || ''] || 'amber',
     kind: row.kind || 'serum',
     badge: row.badge_text || null,
+    prescriptionOnly: row.prescription_only === true,
     imageUrl,
     slug: row.slug,
     shortDescription: row.short_description ?? null,

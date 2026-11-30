@@ -167,6 +167,7 @@ export interface Product {
   key_benefits: string[]
   ingredients: any
   how_to_use: string | null
+  prescription_only: boolean
   is_featured: boolean
   is_active: boolean
   created_at: string
@@ -187,6 +188,7 @@ export type ProductInsert = Partial<
     | 'key_benefits'
     | 'ingredients'
     | 'how_to_use'
+    | 'prescription_only'
     | 'is_featured'
     | 'is_active'
   >
@@ -206,6 +208,7 @@ export type ProductUpdate = Partial<
     | 'key_benefits'
     | 'ingredients'
     | 'how_to_use'
+    | 'prescription_only'
     | 'is_featured'
     | 'is_active'
   >

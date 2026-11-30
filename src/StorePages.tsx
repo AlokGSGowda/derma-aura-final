@@ -980,6 +980,9 @@ export function ConcernsPage() {
                       )}
                     </a>
                     <div className="product-details product-card-details">
+                      {p.prescriptionOnly && (
+                        <span className="prescription-label">Prescription only</span>
+                      )}
                       {category && (
                         <span className="eyebrow product-category">{category}</span>
                       )}
@@ -1276,6 +1279,9 @@ export function ProductDetailPage({
             <h1 tabIndex={-1}>{product.name}</h1>
             {product.short_description && (
               <p className="product-detail-intro">{product.short_description}</p>
+            )}
+            {product.prescription_only && (
+              <span className="prescription-label">Prescription only</span>
             )}
             {rating && rating.count > 0 && (
               <p className="product-detail-rating" aria-label={`${rating.average} out of 5 from ${rating.count} reviews`}>
@@ -2228,6 +2234,9 @@ export function AuthPage({
   onComplete,
   onCreateAccount,
   onSignOut,
+  passwordRecovery,
+  onRequestPasswordReset,
+  onUpdatePassword,
 }: {
   user: {
     id: string
@@ -2238,6 +2247,9 @@ export function AuthPage({
   onComplete: (email: string, password: string) => void | Promise<void>
   onCreateAccount: (email: string, password: string) => Promise<boolean>
   onSignOut: () => void
+  passwordRecovery: boolean
+  onRequestPasswordReset: (email: string) => Promise<void>
+  onUpdatePassword: (password: string) => Promise<void>
 }) {
   const nextBag =
     new URLSearchParams(window.location.hash.split("?")[1]).get("next") ===
@@ -2247,6 +2259,7 @@ export function AuthPage({
     "orders"
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
+  const [confirmPassword, setConfirmPassword] = useState("")
   const [visible, setVisible] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
@@ -2299,7 +2312,7 @@ export function AuthPage({
             </div>
           </aside>
           <section className="auth-form-panel">
-            {user ? (
+            {user && !passwordRecovery ? (
               <div className="account-welcome">
                 <span className="auth-welcome-icon">
                   <Icon name="user" size={28} />
@@ -2313,6 +2326,11 @@ export function AuthPage({
                   <strong>{user.email ?? user.phone}</strong>. Your bag is right
                   where you left it.
                 </p>
+                {success && (
+                  <p className="auth-inline-note" role="status">
+                    {success}
+                  </p>
+                )}
                 <div className="auth-demo-banner">
                   <Icon name="shield" size={18} />
                   <p>
@@ -2334,21 +2352,45 @@ export function AuthPage({
             ) : (
               <>
                 <span className="eyebrow">
-                  {creatingAccount ? "A LITTLE CARE. A FRESH START." : "GOOD TO SEE YOU AGAIN"}
+                  {passwordRecovery
+                    ? "A SECURE RESET LINK"
+                    : forgot
+                      ? "BACK TO YOUR ACCOUNT"
+                      : creatingAccount
+                        ? "A LITTLE CARE. A FRESH START."
+                        : "GOOD TO SEE YOU AGAIN"}
                 </span>
                 <h1 tabIndex={-1}>
-                  {creatingAccount ? "Create your" : "Welcome back,"}
+                  {passwordRecovery
+                    ? "Choose a new"
+                    : forgot
+                      ? "Reset your"
+                      : creatingAccount
+                        ? "Create your"
+                        : "Welcome back,"}
                   <br />
-                  <em>{creatingAccount ? "glow account." : "glow-getter."}</em>
+                  <em>
+                    {passwordRecovery
+                      ? "password."
+                      : forgot
+                        ? "password."
+                        : creatingAccount
+                          ? "glow account."
+                          : "glow-getter."}
+                  </em>
                 </h1>
                 <p className="auth-description">
-                  {creatingAccount
-                    ? "Join us for thoughtful skincare and simple daily rituals."
-                    : nextBag
-                    ? "Your bag is waiting. Sign in to continue to checkout."
-                    : nextOrders
-                      ? "Sign in to see your orders."
-                      : "A moment for you, and the skin you’re in."}
+                  {passwordRecovery
+                    ? "Choose a new password for your Derma Aura account."
+                    : forgot
+                      ? "Enter the email address linked to your account and we’ll send you a reset link."
+                      : creatingAccount
+                        ? "Join us for thoughtful skincare and simple daily rituals."
+                        : nextBag
+                          ? "Your bag is waiting. Sign in to continue to checkout."
+                          : nextOrders
+                            ? "Sign in to see your orders."
+                            : "A moment for you, and the skin you’re in."}
                 </p>
                 <form
                   className="auth-form"
@@ -2358,7 +2400,19 @@ export function AuthPage({
                     setSuccess("")
                     setSubmitting(true)
                     try {
-                      if (creatingAccount) {
+                      if (passwordRecovery) {
+                        if (password !== confirmPassword) {
+                          setError("The passwords do not match.")
+                          return
+                        }
+                        await onUpdatePassword(password)
+                        setSuccess("Your password has been updated.")
+                      } else if (forgot) {
+                        await onRequestPasswordReset(email.trim())
+                        setSuccess(
+                          "If an account exists for this email, a password reset link is on its way.",
+                        )
+                      } else if (creatingAccount) {
                         const hasSession = await onCreateAccount(email.trim(), password)
                         if (!hasSession) {
                           setSuccess("Account created. Please check your email to confirm it before signing in.")
@@ -2372,57 +2426,102 @@ export function AuthPage({
                           ? err.message
                           : creatingAccount
                             ? "Account creation failed. Please try again."
-                            : "Sign in failed. Please try again.",
+                            : passwordRecovery
+                              ? "Password could not be updated. Please try again."
+                              : forgot
+                                ? "Could not send a reset link. Please try again."
+                                : "Sign in failed. Please try again.",
                       )
                     } finally {
                       setSubmitting(false)
                     }
                   }}
                 >
-                  <div className="form-field">
-                    <label htmlFor="auth-email">Email address</label>
-                    <input
-                      id="auth-email"
-                      type="email"
-                      autoComplete="email"
-                      placeholder="you@example.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="form-field">
-                    <label htmlFor="auth-password">Password</label>
-                    <div className="password-input">
+                  {!passwordRecovery && (
+                    <div className="form-field">
+                      <label htmlFor="auth-email">Email address</label>
                       <input
-                        id="auth-password"
-                        type={visible ? "text" : "password"}
-                        autoComplete={creatingAccount ? "new-password" : "current-password"}
-                        placeholder={creatingAccount ? "Create a password" : "Enter your password"}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        minLength={creatingAccount ? 6 : undefined}
+                        id="auth-email"
+                        type="email"
+                        autoComplete="email"
+                        placeholder="you@example.com"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
                         required
                       />
+                    </div>
+                  )}
+                  {!forgot && (
+                    <div className="form-field">
+                      <label htmlFor="auth-password">
+                        {passwordRecovery ? "New password" : "Password"}
+                      </label>
+                      <div className="password-input">
+                        <input
+                          id="auth-password"
+                          type={visible ? "text" : "password"}
+                          autoComplete={
+                            creatingAccount || passwordRecovery
+                              ? "new-password"
+                              : "current-password"
+                          }
+                          placeholder={
+                            passwordRecovery
+                              ? "Enter a new password"
+                              : creatingAccount
+                                ? "Create a password"
+                                : "Enter your password"
+                          }
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          minLength={
+                            creatingAccount || passwordRecovery ? 6 : undefined
+                          }
+                          required
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setVisible(!visible)}
+                          aria-label={visible ? "Hide password" : "Show password"}
+                        >
+                          {visible ? "Hide" : "Show"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {passwordRecovery && (
+                    <div className="form-field">
+                      <label htmlFor="auth-confirm-password">
+                        Confirm new password
+                      </label>
+                      <div className="password-input">
+                        <input
+                          id="auth-confirm-password"
+                          type={visible ? "text" : "password"}
+                          autoComplete="new-password"
+                          placeholder="Re-enter your new password"
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          minLength={6}
+                          required
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {!creatingAccount && !passwordRecovery && !forgot && (
+                    <div className="forgot-row">
+                      <span>Just a little care, made simple.</span>
                       <button
                         type="button"
-                        onClick={() => setVisible(!visible)}
-                        aria-label={visible ? "Hide password" : "Show password"}
+                        onClick={() => {
+                          setForgot(true)
+                          setError("")
+                          setSuccess("")
+                        }}
                       >
-                        {visible ? "Hide" : "Show"}
+                        Forgot password?
                       </button>
                     </div>
-                  </div>
-                  {!creatingAccount && <div className="forgot-row">
-                    <span>Just a little care, made simple.</span>
-                    <button type="button" onClick={() => setForgot(!forgot)}>
-                      Forgot password?
-                    </button>
-                  </div>}
-                  {!creatingAccount && forgot && (
-                    <p className="auth-inline-note" role="status">
-                      Use the Supabase reset flow for real password recovery.
-                    </p>
                   )}
                   {error && (
                     <p className="form-error" role="alert">
@@ -2441,26 +2540,37 @@ export function AuthPage({
                   >
                     {submitting
                       ? "Please wait…"
-                      : creatingAccount
-                        ? "Create account"
-                        : "Sign in"}
+                      : passwordRecovery
+                        ? "Update password"
+                        : forgot
+                          ? "Send reset link"
+                          : creatingAccount
+                            ? "Create account"
+                            : "Sign in"}
                     <Icon name="arrow" size={18} />
                   </button>
                 </form>
-                <button
-                  className="auth-back-link"
-                  type="button"
-                  onClick={() => {
-                    setCreatingAccount(!creatingAccount)
-                    setError("")
-                    setSuccess("")
-                    setForgot(false)
-                  }}
-                >
-                  {creatingAccount
-                    ? "Already have an account? Sign in"
-                    : "New here? Create an account"}
-                </button>
+                {!passwordRecovery && (
+                  <button
+                    className="auth-back-link"
+                    type="button"
+                    onClick={() => {
+                      if (forgot) {
+                        setForgot(false)
+                      } else {
+                        setCreatingAccount(!creatingAccount)
+                      }
+                      setError("")
+                      setSuccess("")
+                    }}
+                  >
+                    {forgot
+                      ? "Back to sign in"
+                      : creatingAccount
+                        ? "Already have an account? Sign in"
+                        : "New here? Create an account"}
+                  </button>
+                )}
                 <a
                   href={nextBag ? "#/bag" : nextOrders ? "#/orders" : "#/concerns"}
                   className="auth-back-link"

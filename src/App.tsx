@@ -437,7 +437,15 @@ export default function App() {
   const searchRef = useRef<HTMLInputElement>(null)
   const dialogRef = useRef<HTMLElement>(null)
 
-  const { user, signIn, signUp, signOut: authSignOut } = useAuth()
+  const {
+    user,
+    signIn,
+    signUp,
+    signOut: authSignOut,
+    passwordRecovery,
+    requestPasswordReset,
+    updatePassword,
+  } = useAuth()
   const {
     cartId,
     loading: cartLoading,
@@ -519,6 +527,10 @@ export default function App() {
     setInfo(null)
     window.location.hash = `/${destination}`
   }
+
+  useEffect(() => {
+    if (passwordRecovery) navigate("sign-in")
+  }, [passwordRecovery])
 
   async function checkout(
     shippingAddress?: ShippingAddress,
@@ -790,6 +802,9 @@ export default function App() {
       </a>
       <div className="product-details product-card-details">
         {category && <span className="eyebrow product-category">{category}</span>}
+        {p.prescriptionOnly && (
+          <span className="prescription-label">Prescription only</span>
+        )}
         <h3>
           <a
             tabIndex={duplicate ? -1 : undefined}
@@ -961,6 +976,9 @@ export default function App() {
                   onComplete={completeSignIn}
                   onCreateAccount={completeSignUp}
                   onSignOut={handleAuthSignOut}
+                  passwordRecovery={passwordRecovery}
+                  onRequestPasswordReset={requestPasswordReset}
+                  onUpdatePassword={updatePassword}
                 />
               ) : (
                 <main>

@@ -11,15 +11,20 @@ import {
   signIn,
   signUp,
   signOut,
+  requestPasswordReset,
+  updatePassword,
   type AuthUser,
 } from '@/services/auth'
 
 const AuthContext = createContext<{
   user: AuthUser | null
   loading: boolean
+  passwordRecovery: boolean
   signIn: (email: string, password: string) => Promise<void>
   signUp: (email: string, password: string) => Promise<boolean>
   signOut: () => Promise<void>
+  requestPasswordReset: (email: string) => Promise<void>
+  updatePassword: (password: string) => Promise<void>
 } | null>(null)
 
 export function useAuth() {
@@ -31,6 +36,7 @@ export function useAuth() {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
+  const [passwordRecovery, setPasswordRecovery] = useState(false)
 
   useEffect(() => {
     ;(async () => {
@@ -39,8 +45,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false)
     })()
 
-    const sub = onAuthStateChange((u) => {
+    const sub = onAuthStateChange((u, event) => {
       setUser(u)
+      if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true)
       setLoading(false)
     })
     return () => sub.subscription.unsubscribe()
@@ -59,14 +66,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await signOut()
   }
 
+  const handleRequestPasswordReset = async (email: string) => {
+    await requestPasswordReset(email)
+  }
+
+  const handleUpdatePassword = async (password: string) => {
+    await updatePassword(password)
+    setPasswordRecovery(false)
+  }
+
   return (
     <AuthContext.Provider
       value={{
         user,
         loading,
+        passwordRecovery,
         signIn: handleSignIn,
         signUp: handleSignUp,
         signOut: handleSignOut,
+        requestPasswordReset: handleRequestPasswordReset,
+        updatePassword: handleUpdatePassword,
       }}
     >
       {children}

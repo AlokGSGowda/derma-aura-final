@@ -33,16 +33,24 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
 /**
  * Listen to auth state changes. Call from a React context/provider.
  */
-export function onAuthStateChange(callback: (user: AuthUser | null) => void) {
+export function onAuthStateChange(
+  callback: (user: AuthUser | null, event?: string) => void,
+) {
   const { data: sub } = supabase.auth.onAuthStateChange(
     async (event: any, session: any) => {
-    if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'SIGNED_OUT') {
-      callback(session?.user ? await mapUser(session.user) : null)
-      return
-    }
-    // Initial load / other events: resolve current user.
-    callback(await getCurrentUser())
-  })
+      if (
+        event === 'SIGNED_IN' ||
+        event === 'TOKEN_REFRESHED' ||
+        event === 'SIGNED_OUT' ||
+        event === 'PASSWORD_RECOVERY'
+      ) {
+        callback(session?.user ? await mapUser(session.user) : null, event)
+        return
+      }
+      // Initial load / other events: resolve current user.
+      callback(await getCurrentUser(), event)
+    },
+  )
   return sub
 }
 
@@ -78,6 +86,18 @@ export async function signUp({
 
 export async function signOut() {
   const { error } = await supabase.auth.signOut()
+  if (error) throw error
+}
+
+export async function requestPasswordReset(email: string) {
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${window.location.origin}${window.location.pathname}`,
+  })
+  if (error) throw error
+}
+
+export async function updatePassword(password: string) {
+  const { error } = await supabase.auth.updateUser({ password })
   if (error) throw error
 }
 

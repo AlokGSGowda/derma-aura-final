@@ -57,6 +57,7 @@ Types below are PostgreSQL types. `timestamptz` means timestamp with time zone. 
 - `key_benefits: text[]`
 - `ingredients: jsonb`
 - `how_to_use: text`
+- `prescription_only: boolean` (default `false`, not null; set `true` for prescription-only products)
 - `is_featured: boolean`
 - `is_active: boolean`
 - `created_at: timestamptz`
