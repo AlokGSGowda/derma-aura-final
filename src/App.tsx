@@ -932,7 +932,7 @@ export default function App() {
                     </a>
                     <button
                       onClick={() => {
-                        setInfo("Our story")
+                        navigate("about")
                         setMenu(false)
                       }}
                     >
@@ -1310,7 +1310,7 @@ export default function App() {
                         key={s}
                         onClick={() => {
                           if (i === 0) {
-                            setInfo(s)
+                            navigate("about")
                           } else if (i === 1) {
                             const sunscreen = catalogueProducts.find(
                               (product) =>
