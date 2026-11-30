@@ -415,6 +415,33 @@ const infoCopy: Record<string, string> = {
     "Checkout uses Razorpay. Test keys simulate payments; live keys charge real payments.",
 }
 
+function AboutPage() {
+  return (
+    <main className="store-page about-page">
+      <div className="section-shell">
+        <nav className="page-breadcrumb" aria-label="Breadcrumb">
+          <a href="#/">Home</a>
+          <span>/</span>
+          <span aria-current="page">Our story</span>
+        </nav>
+        <header className="page-heading">
+          <span className="eyebrow">THE DERMA AURA WAY</span>
+          <h1>
+            Beauty Beneath the <em>Surface.</em>
+          </h1>
+          <p>Thoughtful skincare for your everyday.</p>
+        </header>
+        <section className="about-story">
+          <p>{infoCopy["Our story"]}</p>
+          <a className="button" href="#/concerns">
+            Discover our collection
+          </a>
+        </section>
+      </div>
+    </main>
+  )
+}
+
 export default function App() {
   const [route, setRoute] = useState<Route>(readRoute)
   const [productSlug, setProductSlug] = useState(readProductSlug)
@@ -486,6 +513,7 @@ export default function App() {
       orders: "My orders",
       "sign-in": "Sign in",
       product: "Product details",
+      about: "Our story",
     }
     document.title = `derma aura — ${titles[route]}`
     if (route !== "home")
@@ -948,7 +976,9 @@ export default function App() {
                   </div>
                 </div>
               </header>
-              {route === "product" ? (
+              {route === "about" ? (
+                <AboutPage />
+              ) : route === "product" ? (
                 <ProductDetailPage
                   slug={productSlug}
                   onAddToCart={handleAddVariant}

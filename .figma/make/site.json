@@ -1,5 +1,8 @@
 {
   "description": "Shop premium skincare for Indian customers, explore curated routines and bestselling formulas, and discover ingredient benefits, reviews, and exclusive offers.",
+  "icons": {
+    "icon": "/favicon-48.png"
+  },
   "robots": {
     "index": false
   },

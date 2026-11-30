@@ -28,13 +28,15 @@ import {
   type ShippingAddress,
 } from "@/services/razorpay"
 
-export type Route = "home" | "concerns" | "bag" | "orders" | "sign-in" | "product"
+export type Route = "home" | "about" | "concerns" | "bag" | "orders" | "sign-in" | "product"
 export function readRoute(): Route {
   const path = window.location.hash.split("?")[0].replace(/^#\/?/, "")
   if (path === "sign-up") return "sign-in"
   if (path.startsWith("product/")) return "product"
-  return ["concerns", "bag", "orders", "sign-in"].includes(path)
-    ? path as Route
+  if (["about", "concerns", "bag", "orders", "sign-in"].includes(path))
+    return path as Route
+  return window.location.pathname.replace(/\/+$/, "").toLowerCase() === "/about"
+    ? "about"
     : "home"
 }
 
@@ -2386,7 +2388,7 @@ export function AuthPage({
                         ? "password."
                         : creatingAccount
                           ? "glow account."
-                          : "glow-getter."}
+                          : "glow-better."}
                   </em>
                 </h1>
                 <p className="auth-description">

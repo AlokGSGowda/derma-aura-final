@@ -21,6 +21,11 @@ header.nav, header.nav.scrolled { background: #fff; border-bottom-color: #2E2620
 }
 .orders-page { padding-top: 8px; }
 .orders-page > .section-shell { max-width: 1180px; }
+.about-page { padding-bottom: 90px; }
+.about-page .page-breadcrumb { max-width: 1180px; margin-inline: auto; }
+.about-story { max-width: 780px; margin: 0 auto; padding: 32px; border: 1px solid var(--page-border); border-radius: var(--page-radius); background: var(--ivory); }
+.about-story > p { color: var(--muted); font-size: 13px; line-height: 1.9; white-space: pre-line; }
+.about-story > .button { display: inline-flex; margin-top: 24px; }
 .orders-page .page-breadcrumb { padding: 15px 0 5px; }
 .orders-page .page-heading { margin: 8px auto 25px; }
 .orders-page .page-heading h1 { margin: 9px 0 8px; font-size: clamp(36px, 4vw, 48px); }
