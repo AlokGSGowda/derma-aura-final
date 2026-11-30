@@ -791,6 +791,9 @@ export default function App() {
             {p.badge}
           </span>
         )}
+        {p.prescriptionOnly && (
+          <span className="prescription-ribbon">Prescription only</span>
+        )}
         {p.imageUrl ? (
           <img className="product-photo" src={p.imageUrl} alt={p.name} />
         ) : (
@@ -802,9 +805,6 @@ export default function App() {
       </a>
       <div className="product-details product-card-details">
         {category && <span className="eyebrow product-category">{category}</span>}
-        {p.prescriptionOnly && (
-          <span className="prescription-label">Prescription only</span>
-        )}
         <h3>
           <a
             tabIndex={duplicate ? -1 : undefined}
@@ -1465,6 +1465,11 @@ export default function App() {
                             .map((p) => (
                               <div className="search-result" key={p.id}>
                                 <div className={`search-thumb art-${p.color}`}>
+                                  {p.prescriptionOnly && (
+                                    <span className="prescription-ribbon">
+                                      Prescription only
+                                    </span>
+                                  )}
                                   {p.imageUrl ? (
                                     <img src={p.imageUrl} alt="" />
                                   ) : (

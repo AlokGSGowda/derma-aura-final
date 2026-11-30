@@ -1,24 +1,24 @@
 {
-  "generated_at": "2026-11-30T06:59:46.533Z",
+  "generated_at": "2026-11-30T07:18:29.635Z",
   "presence": [
     {
       "agent_id": "copilot-cli:4f211393",
       "kind": "implementation",
       "owner": null,
-      "summary": "Implement password recovery and prescription product labeling",
+      "summary": "Show prescription flag on product images",
       "status": "active",
       "reported_status": "active",
       "execution_status": "executing",
       "liveness": "live",
-      "last_seen": "2026-11-30T06:59:46.532Z",
+      "last_seen": "2026-11-30T07:18:29.635Z",
       "age_seconds": 0,
-      "heartbeat_at": "2026-11-30T06:59:45.083Z",
+      "heartbeat_at": "2026-11-30T07:18:26.028Z",
       "heartbeat_liveness": "live",
-      "heartbeat_age_seconds": 1,
-      "activity_at": "2026-11-30T06:59:46.532Z",
+      "heartbeat_age_seconds": 3,
+      "activity_at": "2026-11-30T07:18:29.635Z",
       "activity_age_seconds": 0,
-      "summary_updated_at": "2026-11-30T06:56:19.050Z",
-      "summary_age_seconds": 207
+      "summary_updated_at": "2026-11-30T07:14:54.294Z",
+      "summary_age_seconds": 215
     }
   ],
   "tasks": [
@@ -46,6 +46,28 @@
         "src/lib/product-adapter.ts",
         "src/pages.css",
         "DATABASE_SCHEMA.md"
+      ]
+    },
+    {
+      "task_id": "prescription-image-ribbon",
+      "title": "Show prescription flag on product images",
+      "status": "complete",
+      "agent": "implementation",
+      "agent_id": "copilot-cli:4f211393",
+      "assigned_agent_id": null,
+      "version": 3,
+      "updated_at": "2026-11-30T07:18:29.634Z",
+      "lease_expires_at": null,
+      "owner": null,
+      "branch": null,
+      "parent_task_id": null,
+      "modules": [],
+      "domains": [],
+      "expected_files": [
+        "src/App.tsx",
+        "src/StorePages.tsx",
+        "src/pages.css",
+        "src/services/cart.ts"
       ]
     }
   ]

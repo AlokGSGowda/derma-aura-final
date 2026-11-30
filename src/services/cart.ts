@@ -143,6 +143,7 @@ export interface CartSummary {
     compareAtPrice: number | null
     lineTotal: number
     imageUrl: string | null
+    prescriptionOnly: boolean
   }>
 }
 
@@ -224,8 +225,7 @@ export async function getCartSummary(cartId: string): Promise<CartSummary> {
       variant:product_variants (
         *,
         product:products (
-          name,
-          slug,
+          *,
           product_images (image_url, is_primary)
         )
       )
@@ -247,6 +247,7 @@ export async function getCartSummary(cartId: string): Promise<CartSummary> {
       product: {
         name: string
         slug: string
+        prescription_only?: boolean
         product_images: Array<{ image_url: string; is_primary: boolean }> | null
       } | null
     }
@@ -270,6 +271,7 @@ export async function getCartSummary(cartId: string): Promise<CartSummary> {
       unitPrice,
       compareAtPrice: row.variant?.compare_at_price ?? null,
       lineTotal,
+      prescriptionOnly: row.variant?.product?.prescription_only === true,
       imageUrl: resolveProductImageUrl(
         row.variant?.product?.product_images?.find((image) => image.is_primary)?.image_url
           ?? row.variant?.product?.product_images?.[0]?.image_url,
@@ -305,8 +307,7 @@ export async function getGuestCartSummary(
       compare_at_price,
       is_active,
       product:products (
-        name,
-        slug,
+        *,
         product_images (image_url, is_primary)
       )
     `)
@@ -324,6 +325,7 @@ export async function getGuestCartSummary(
     product: {
       name: string
       slug: string
+      prescription_only?: boolean
       product_images: Array<{ image_url: string; is_primary: boolean }> | null
     } | null
   }>
@@ -347,6 +349,7 @@ export async function getGuestCartSummary(
           ? null
           : Number(variant.compare_at_price),
       lineTotal,
+      prescriptionOnly: variant.product.prescription_only === true,
       imageUrl: resolveProductImageUrl(
         images.find((image) => image.is_primary)?.image_url ?? images[0]?.image_url,
       ),

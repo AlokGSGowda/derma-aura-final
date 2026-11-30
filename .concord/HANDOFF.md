@@ -1,16 +1,16 @@
-# Handoff: forgot-password-prescription-flag — Implement password recovery and prescription product labeling
+# Handoff: prescription-image-ribbon — Show prescription flag on product images
 
 **Status:** complete
 **Delivery:** recorded
 **From agent:** copilot-cli:4f211393
 **To agent:** not offered
-**Task version:** 2
+**Task version:** 3
 **Expires:** not set
 **Branch:** unknown
 
 ## What changed
 
-Implemented password recovery and prescription-only product labels; TypeScript, production build, and diff checks pass.
+Added the prescription ribbon overlay to product image surfaces; type-check, build, and diff checks pass.
 
 ## Reported outcome
 

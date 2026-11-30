@@ -971,6 +971,11 @@ export function ConcernsPage() {
                           {p.badge}
                         </span>
                       )}
+                      {p.prescriptionOnly && (
+                        <span className="prescription-ribbon">
+                          Prescription only
+                        </span>
+                      )}
                       {p.imageUrl ? (
                         <img className="product-photo" src={p.imageUrl} alt={p.name} />
                       ) : (
@@ -980,9 +985,6 @@ export function ConcernsPage() {
                       )}
                     </a>
                     <div className="product-details product-card-details">
-                      {p.prescriptionOnly && (
-                        <span className="prescription-label">Prescription only</span>
-                      )}
                       {category && (
                         <span className="eyebrow product-category">{category}</span>
                       )}
@@ -1102,6 +1104,7 @@ type CartItemUI = {
   compareAtPrice: number | null
   lineTotal: number
   imageUrl: string | null
+  prescriptionOnly: boolean
 }
 
 type BagProps = {
@@ -1248,6 +1251,11 @@ export function ProductDetailPage({
                   {product.badge_text}
                 </span>
               )}
+              {product.prescription_only && (
+                <span className="prescription-ribbon">
+                  Prescription only
+                </span>
+              )}
               {activeImage ? (
                 <img src={activeImage.url} alt={activeImage.alt} />
               ) : (
@@ -1279,9 +1287,6 @@ export function ProductDetailPage({
             <h1 tabIndex={-1}>{product.name}</h1>
             {product.short_description && (
               <p className="product-detail-intro">{product.short_description}</p>
-            )}
-            {product.prescription_only && (
-              <span className="prescription-label">Prescription only</span>
             )}
             {rating && rating.count > 0 && (
               <p className="product-detail-rating" aria-label={`${rating.average} out of 5 from ${rating.count} reviews`}>
@@ -1796,6 +1801,11 @@ export function BagPage({
               {items.map((p) => (
                 <article className="bag-line" key={p.id}>
                   <div className={`bag-product-art art-amber`}>
+                    {p.prescriptionOnly && (
+                      <span className="prescription-ribbon">
+                        Prescription only
+                      </span>
+                    )}
                     {p.imageUrl ? (
                       <img
                         src={p.imageUrl}
