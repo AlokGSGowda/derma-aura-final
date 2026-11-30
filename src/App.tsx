@@ -1362,13 +1362,6 @@ export default function App() {
                   </div>
                 </div>
               </footer>
-              <button
-                className="whatsapp"
-                aria-label="Open skincare help"
-                onClick={() => setInfo("Need a little skin guidance?")}
-              >
-                <Icon name="chat" size={25} />
-              </button>
               {(panel || info) && (
                 <div
                   className="modal-overlay"
