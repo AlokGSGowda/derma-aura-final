@@ -35,9 +35,7 @@ export function readRoute(): Route {
   if (path.startsWith("product/")) return "product"
   if (["about", "concerns", "bag", "orders", "sign-in"].includes(path))
     return path as Route
-  return window.location.pathname.replace(/\/+$/, "").toLowerCase() === "/about"
-    ? "about"
-    : "home"
+  return "home"
 }
 
 export function readProductSlug() {
